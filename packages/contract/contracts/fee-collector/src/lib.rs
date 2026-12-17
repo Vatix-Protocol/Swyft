@@ -175,6 +175,53 @@ mod fee_switch_tests {
     }
 
     #[test]
+    fn set_fee_switch_toggles_fee_collection() {
+        let env = Env::default();
+        let (client, _admin, _treasury, _pool, _token) = setup(&env);
+
+        client.set_fee_switch(&true);
+        assert!(client.is_fee_on());
+
+        client.set_fee_switch(&false);
+        assert!(!client.is_fee_on());
+    }
+
+    #[test]
+    fn set_fee_switch_requires_admin_auth() {
+        let env = Env::default();
+        let contract_id = env.register_contract(None, FeeCollector);
+        let client = FeeCollectorClient::new(&env, &contract_id);
+
+        let admin = Address::generate(&env);
+        let treasury = Address::generate(&env);
+        env.mock_all_auths();
+        client.initialize(&admin, &treasury);
+
+        // Without mocking auths, the admin's require_auth must fail.
+        env.set_auths(&[]);
+        let result = client.try_set_fee_switch(&true);
+        assert!(result.is_err(), "set_fee_switch must require admin auth");
+        assert!(!client.is_fee_on());
+    }
+
+    #[test]
+    fn is_authorized_pool_reflects_registration() {
+        let env = Env::default();
+        let (client, _admin, _treasury, pool, _token) = setup(&env);
+
+        // Registered pool is reported as authorized.
+        assert!(client.is_authorized_pool(&pool));
+
+        // Unregistered pool is reported as not authorized.
+        let unregistered = Address::generate(&env);
+        assert!(!client.is_authorized_pool(&unregistered));
+
+        // Revoking authorization flips the result back to false.
+        client.set_authorized_pool(&pool, &false);
+        assert!(!client.is_authorized_pool(&pool));
+    }
+
+    #[test]
     fn deposit_is_noop_while_fee_switch_off() {
         let env = Env::default();
         let (client, _admin, _treasury, pool, token_id) = setup(&env);
@@ -246,7 +293,6 @@ mod fee_switch_tests {
         client.collect_protocol_fees(&token_id, &recipient);
     }
 }
-
 #[cfg(test)]
 mod reinit_test {
     use super::*;
@@ -264,7 +310,10 @@ mod reinit_test {
         let treasury = Address::generate(&env);
         client.initialize(&admin, &treasury);
 
-        let new_admin = Address::generate
+        let new_admin = Address::generate(&env);
+        let new_treasury = Address::generate(&env);
+        let result = client.try_initialize(&new_admin, &new_treasury);
+        assert!(result.is_err(), "initialize must not be callable twice");
 
         assert_eq!(client.get_admin(), admin);
         assert_eq!(client.get_treasury(), treasury);
