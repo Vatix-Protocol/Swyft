@@ -1,4 +1,4 @@
-import { correlationId, safeEqual, validateInternalApiKeyConfig } from './internal-key.guard';
+import { checkKeyRing, correlationId, safeEqual, validateInternalApiKeyConfig } from './internal-key.guard';
 
 describe('safeEqual', () => {
   it('returns true for equal inputs', () => {
@@ -67,5 +67,19 @@ describe('validateInternalApiKeyConfig', () => {
     };
 
     expect(() => validateInternalApiKeyConfig()).not.toThrow();
+  });
+});
+
+describe('checkKeyRing', () => {
+  const ring = { current: 'current-secret', previous: 'previous-secret' };
+
+  it('accepts a key present in the ring', () => {
+    const result = checkKeyRing('current-secret', ring);
+    expect(result).toBe(true);
+  });
+
+  it('rejects a missing or unknown key', () => {
+    expect(checkKeyRing(undefined, ring)).toBe(false);
+    expect(checkKeyRing('not-in-ring', ring)).toBe(false);
   });
 });
