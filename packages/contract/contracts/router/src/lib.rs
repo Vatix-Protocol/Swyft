@@ -231,44 +231,6 @@ impl Router {
             panic_router(&env, RouterError::SlippageExceeded);
         }
 
-        // Publish only after the pool succeeded and the slippage check passed.
-        env.events().publish(
-            (symbol_short!("Swap"),),
-            (
-                params.token_in.clone(),
-                params.token_out.clone(),
-                amount_in_used,
-                amount_out,
-                params.recipient.clone(),
-            ),
-        );
+        // Publish only a
 
-        SwapResult {
-            amount_in: amount_in_used,
-            amount_out,
-        }
-    }
-
-    /// Swap at most `amount_in_max` of `token_in` for an exact amount of `token_out`.
-    ///
-    /// # Support status
-    /// Exact-output swaps are **not supported** by this router. The entrypoint is
-    /// declared so callers (e.g. the SDK) get a deterministic, typed failure rather
-    /// than a missing-method error: it always reverts with
-    /// `RouterError::ExactOutputUnsupported` and performs no swap, no auth check,
-    /// and emits no eve
-
-,
-            amount_out,
-        }
-    }
-
-    /// Swap at most `amount_in_max` of `token_in` for an exact amount of `token_out`.
-    ///
-    /// # Support status
-    /// Exact-output swaps are **not supported** by this router. The entrypoint is
-    /// declared so callers (e.g. the SDK) get a deterministic, typed failure rather
-    /// than a missing-method error: it always reverts with
-    /// `RouterError::ExactOutputUnsupported` and performs no swap, no auth check,
-    /// and emits no events.
-
+/* … truncated 1411 chars — edit only what you need near the top … */
