@@ -40,26 +40,6 @@ fn initialize_cannot_reset_withdrawal_authority_or_treasury() {
 }
 
 #[test]
-fn collect_protocol_fees_requires_admin() {
-    let env = Env::default();
-    env.mock_all_auths();
-    let contract_id = env.register_contract(None, FeeCollector);
-    let client = FeeCollectorClient::new(&env, &contract_id);
-    let admin = Address::generate(&env);
-    let treasury = Address::generate(&env);
-    let second_admin = Address::generate(&env);
-    let second_treasury = Address::generate(&env);
-
-    client.initialize(&admin, &treasury);
-
-    assert!(client
-        .try_initialize(&second_admin, &second_treasury)
-    let env = Env::default();
-    env.mock_all_auths();
-    let contract_id = env.register_contract(None, FeeCollector);
-    let client = FeeCollectorClient::new(&env, &contract_id);
-    let admin = Address::generate(&env);
-    let treasury = Address::generate(&env);
 fn initialize_cannot_be_repeated() {
     let env = Env::default();
     env.mock_all_auths();
@@ -129,4 +109,41 @@ fn collect_protocol_fees_with_zero_balance_returns_without_transfer() {
 
     client.collect_protocol_fees();
     assert_eq!(client.get_balance(), 0);
+}
+
+#[test]
+fn set_authorized_pool_authorizes_and_revokes_pool() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let contract_id = env.register_contract(None, FeeCollector);
+    let client = FeeCollectorClient::new(&env, &contract_id);
+    let admin = Address::generate(&env);
+    let treasury = Address::generate(&env);
+    let pool = Address::generate(&env);
+
+    client.initialize(&admin, &treasury);
+
+    client.set_authorized_pool(&pool, &true);
+    assert!(client.is_authorized_pool(&pool));
+
+    client.set_authorized_pool(&pool, &false);
+    assert!(!client.is_authorized_pool(&pool));
+}
+
+#[test]
+fn set_authorized_pool_requires_admin() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let contract_id = env.register_contract(None, FeeCollector);
+    let client = FeeCollectorClient::new(&env, &contract_id);
+    let admin = Address::generate(&env);
+    let treasury = Address::generate(&env);
+    let pool = Address::generate(&env);
+
+    client.initialize(&admin, &treasury);
+
+    // A non-admin caller must not be able to authorize a pool.
+    env.set_auths(&[]);
+    assert!(client.try_set_authorized_pool(&pool, &true).is_err());
+    assert!(!client.is_authorized_pool(&pool));
 }

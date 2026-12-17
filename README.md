@@ -216,3 +216,6 @@ compose files must read credentials from environment variables or local
 
 <!-- handsoff-issue-1337 -->
 - #1337: Add a test that the cl-pool swap requires the sender
+
+<!-- handsoff-issue-1488 -->
+- #1488: Hold swap in packages/contract/contracts/pool/src/lib.rs to its documented behavior
