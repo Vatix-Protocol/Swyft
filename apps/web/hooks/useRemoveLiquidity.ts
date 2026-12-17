@@ -132,8 +132,6 @@ export function useRemoveLiquidity(
           : isWalletRejection(e)
             ? 'rejected'
             : 'network';
-            ? 'rejected'
-            : 'network';
       setState({ status: 'error', txError, txHash: null });
       reportTx({
         label: 'Remove liquidity',
@@ -197,22 +195,6 @@ export function useRemoveLiquidity(
         msg === 'already_closed'
           ? 'already_closed'
           : isWalletRejection(e)
-            ? 'rejected'
-            : 'network';
-      setState({ status: 'error', txError, txHash: null });
-      reportTx({
-        label: 'Collect fees',
-        status: 'error',
-        txHash: null,
-        errorMessage: msg || 'Transaction failed',
-        network,
-      });
-    }
-  }
-
-  return { ...state, removeLiquidity, collectFees, reset };
-}
-
             ? 'rejected'
             : 'network';
       setState({ status: 'error', txError, txHash: null });
