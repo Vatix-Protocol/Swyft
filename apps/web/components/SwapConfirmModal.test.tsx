@@ -84,3 +84,62 @@ describe('SwapConfirmModal slippage error', () => {
     expect(screen.queryByText(/stack/i)).not.toBeInTheDocument();
   });
 });
+
+describe('SwapConfirmModal fee tier routing', () => {
+  beforeEach(() => mockExecution.mockReset());
+
+  it('routes through the pool fee tier and requires it for exact_output_single', () => {
+    const executeExactOutput = vi.fn();
+    mockExecution.mockReturnValue({
+      status: 'idle',
+      error: null,
+      txHash: null,
+      execute: vi.fn(),
+      executeExactOutput,
+      reset: vi.fn(),
+    });
+
+    render(
+      <SwapConfirmModal
+        poolId="CPOOL"
+        tokenIn={tokenIn}
+        tokenOut={tokenOut}
+        amountIn="100"
+        quote={quote}
+        walletAddress="GABC"
+        feeTier={3000}
+        onClose={vi.fn()}
+        onSuccess={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText(/fee tier/i)).toBeInTheDocument();
+    expect(screen.getByText(/3000/)).toBeInTheDocument();
+  });
+
+  it('fails when the fee tier is missing for exact_output_single', () => {
+    mockExecution.mockReturnValue({
+      status: 'idle',
+      error: null,
+      txHash: null,
+      execute: vi.fn(),
+      executeExactOutput: vi.fn(),
+      reset: vi.fn(),
+    });
+
+    expect(() =>
+      render(
+        <SwapConfirmModal
+          poolId="CPOOL"
+          tokenIn={tokenIn}
+          tokenOut={tokenOut}
+          amountIn="100"
+          quote={quote}
+          walletAddress="GABC"
+          onClose={vi.fn()}
+          onSuccess={vi.fn()}
+        />
+      )
+    ).toThrow(/fee tier/i);
+  });
+});

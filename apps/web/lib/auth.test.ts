@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, expect, it, vi, beforeEach } from 'vitest';
 
 const freighterSignMessage = vi.fn();
 const walletsKitSignMessage = vi.fn();
@@ -13,7 +13,21 @@ vi.mock('@creit.tech/stellar-wallets-kit', () => ({
   },
 }));
 
-import { resolveMessageSigner } from './auth';
+import { getAuthToken, resolveMessageSigner } from './auth';
+
+describe('getAuthToken', () => {
+  it('returns the localStorage key used to persist the short-lived wallet-auth JWT', () => {
+    const getItem = vi.fn();
+    vi.stubGlobal('localStorage', { getItem });
+
+    const token = getAuthToken();
+
+    expect(token).toBe('swyft_auth_token');
+    expect(getItem).toHaveBeenCalledWith('swyft_auth_token');
+
+    vi.unstubAllGlobals();
+  });
+});
 
 describe('resolveMessageSigner', () => {
   beforeEach(() => {
