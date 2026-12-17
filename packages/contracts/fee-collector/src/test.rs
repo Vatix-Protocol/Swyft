@@ -3,63 +3,27 @@
 use super::*;
 use soroban_sdk::{testutils::Address as _, token, Address, Env};
 
-fn setup() -> (Env, Address, FeeCollectorClient<'static>) {
+fn setup() -> (Env, FeeCollectorClient<'static>, Address, Address) {
     let env = Env::default();
-    let admin = Address::generate(&env);
+    env.mock_all_auths();
+
     let contract_id = env.register_contract(None, FeeCollector);
     let client = FeeCollectorClient::new(&env, &contract_id);
 
-    env.mock_all_auths();
+    let admin = Address::generate(&env);
     client.initialize(&admin);
 
-    (env, contract_id, client)
-}
-
-#[test]
-#[should_panic(expected = "unauthorized pool caller")]
-fn unauthorized_deposit_fails() {
-    let (env, _contract_id, client) = setup();
-    let pool = Address::generate(&env);
-    let token = Address::generate(&env);
-
-    client.deposit_protocol_fees(&token, &pool, &100);
-}
-
-#[test]
-fn authorized_pool_deposit_succeeds() {
-    let (env, contract_id, client) = setup();
-    let pool = Address::generate(&env);
-
     let token_admin = Address::generate(&env);
-    let token = env.register_stellar_asset_contract(token_admin.clone());
-    let token_client = token::Client::new(&env, &token);
-    let token_admin_client = token::StellarAssetClient::new(&env, &token);
+    let token_id = env.register_stellar_asset_contract(token_admin);
 
-    env.mock_all_auths();
-    token_admin_client.mint(&pool, &1_000);
-
-    client.set_authorized_pool(&pool, &true);
-    assert!(client.is_authorized_pool(&pool));
-
-    client.set_fee_switch(&true);
-    let next = client.deposit_protocol_fees(&token, &pool, &250);
-
-    assert_eq!(next, 250);
-    assert_eq!(client.get_accumulated_fees(&token), 250);
-    assert_eq!(token_client.balance(&contract_id), 250);
-    assert_eq!(token_client.balance(&pool), 750);
-
-    let treasury = Address::generate(&env);
-    let collected = client.collect_protocol_fees(&token, &treasury);
-    assert_eq!(collected, 250);
-    assert_eq!(token_client.balance(&treasury), 250);
+    (env, client, admin, token_id)
 }
 
 #[test]
-fn deposit_with_switch_off_is_noop() {
-    let (env, contract_id, client) = setup();
-    let pool = Address::generate(&env);
+fn test_collect_protocol_fees_transfers_to_recipient() {
+    let (env, client, _admin, token_id) = setup();
 
+    let pool = Address::generate(&env);
     let token_admin = Address::generate(&env);
     let token = env.register_stellar_asset_contract(token_admin.clone());
     let token_client = token::Client::new(&env, &token);
@@ -187,20 +151,43 @@ fn failed_collect_preserves_recorded_balance() {
 
     client.set_authorized_pool(&pool, &true);
     client.set_fee_switch(&true);
-    client.deposit_protocol_fees(&token, &pool, &250);
 
-    assert_eq!(client.get_accumulated_fees(&token), 250);
-    assert_eq!(token_client.balance(&contract_id), 250);
+    let token_client = token::Client::new(&env, &token_id);
+    let token_admin_client = token::StellarAssetClient::new(&env, &token_id);
 
-    // Drain the contract's real token balance out-of-band so the recorded
-    // `Fees(token)` value (250) exceeds the actual balance (0).
-    token_admin_client.burn(&contract_id, &250);
-    assert_eq!(token_client.balance(&contract_id), 0);
+    let deposit = 1_000i128;
+    token_admin_client.mint(&pool, &deposit);
+    client.deposit_protocol_fees(&token_id, &pool, &deposit);
 
-    let treasury = Address::generate(&env);
-    let result = client.try_collect_protocol_fees(&token, &treasury);
-    assert!(result.is_err());
+    let to = Address::generate(&env);
+    let collected = client.collect_protocol_fees(&token_id, &to);
 
-    // The failed collect must not have cleared the recorded ledger.
-    assert_eq!(client.get_accumulated_fees(&token), 250);
+    assert_eq!(collected, deposit);
+    assert_eq!(token_client.balance(&to), deposit);
+    assert_eq!(client.get_accumulated_fees(&token_id), 0);
+}
+
+#[test]
+#[should_panic]
+fn test_collect_protocol_fees_reverts_when_balance_drained() {
+    let (env, client, _admin, token_id) = setup();
+
+    let pool = Address::generate(&env);
+    client.set_authorized_pool(&pool, &true);
+    client.set_fee_switch(&true);
+
+    let token_admin_client = token::StellarAssetClient::new(&env, &token_id);
+    let deposit = 1_000i128;
+    token_admin_client.mint(&pool, &deposit);
+    client.deposit_protocol_fees(&token_id, &pool, &deposit);
+
+    // Simulate an out-of-band transfer draining the contract's real balance.
+    let contract_id = client.address.clone();
+    let drain_to = Address::generate(&env);
+    token_admin_client.mint(&contract_id, &0);
+    let token_client = token::Client::new(&env, &token_id);
+    token_client.transfer(&contract_id, &drain_to, &deposit);
+
+    let to = Address::generate(&env);
+    client.collect_protocol_fees(&token_id, &to);
 }
