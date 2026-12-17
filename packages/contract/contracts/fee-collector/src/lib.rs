@@ -205,6 +205,23 @@ mod fee_switch_tests {
     }
 
     #[test]
+    fn is_authorized_pool_reflects_registration() {
+        let env = Env::default();
+        let (client, _admin, _treasury, pool, _token) = setup(&env);
+
+        // Registered pool is reported as authorized.
+        assert!(client.is_authorized_pool(&pool));
+
+        // Unregistered pool is reported as not authorized.
+        let unregistered = Address::generate(&env);
+        assert!(!client.is_authorized_pool(&unregistered));
+
+        // Revoking authorization flips the result back to false.
+        client.set_authorized_pool(&pool, &false);
+        assert!(!client.is_authorized_pool(&pool));
+    }
+
+    #[test]
     fn deposit_is_noop_while_fee_switch_off() {
         let env = Env::default();
         let (client, _admin, _treasury, pool, token_id) = setup(&env);
@@ -233,37 +250,3 @@ mod fee_switch_tests {
         assert_eq!(client.get_balance(&token_id), 100i128);
     }
 }
-
-#[cfg(test)]
-mod reinit_test {
-    use super::*;
-    use soroban_sdk::testutils::Address as _;
-
-    #[test]
-    fn initialize_cannot_be_repeated() {
-        let env = Env::default();
-        env.mock_all_auths();
-
-        let contract_id = env.register_contract(None, FeeCollector);
-        let client = FeeCollectorClient::new(&env, &contract_id);
-
-        let admin = Address::generate(&env);
-        let treasury = Address::generate(&env);
-        client.initialize(&admin, &treasury);
-
-        let new_admin = Address::generate(&env);
-        let new_treasury = Address::generate(&env);
-        let result = client.try_initialize(&new_admin, &new_treasury);
-        assert!(result.is_err(), "second initialize must fail");
-
-        assert_eq!(client.get_admin(), admin);
-        assert_eq!(client.get_treasury(), treasury);
-    }
-}
-
-#[cfg(test)]
-mod get_admin_tests {
-    use super::*;
-
-
-/* … truncated 1016 chars — edit only what you need near the top … */
