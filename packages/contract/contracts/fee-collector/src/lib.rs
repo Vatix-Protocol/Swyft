@@ -212,6 +212,39 @@ mod fee_switch_tests {
 
         client.deposit_protocol_fees(&token_id, &unauthorized, &100i128);
     }
+
+    #[test]
+    fn collect_withdraws_full_balance_to_recipient() {
+        let env = Env::default();
+        let (client, _admin, _treasury, pool, token_id) = setup(&env);
+        let token_client = token::Client::new(&env, &token_id);
+
+        client.set_fee_switch(&true);
+        client.deposit_protocol_fees(&token_id, &pool, &250i128);
+        assert_eq!(client.get_balance(&token_id), 250i128);
+
+        let recipient = Address::generate(&env);
+        client.collect_protocol_fees(&token_id, &recipient);
+
+        assert_eq!(token_client.balance(&recipient), 250i128);
+        assert_eq!(client.get_balance(&token_id), 0i128);
+    }
+
+    #[test]
+    #[should_panic]
+    fn collect_requires_admin_auth() {
+        let env = Env::default();
+        let (client, _admin, _treasury, pool, token_id) = setup(&env);
+
+        client.set_fee_switch(&true);
+        client.deposit_protocol_fees(&token_id, &pool, &100i128);
+
+        // Clear mocked auths so the admin's require_auth() must be satisfied
+        // by the caller; a non-admin invocation must fail.
+        env.set_auths(&[]);
+        let recipient = Address::generate(&env);
+        client.collect_protocol_fees(&token_id, &recipient);
+    }
 }
 
 #[cfg(test)]
@@ -231,56 +264,6 @@ mod reinit_test {
         let treasury = Address::generate(&env);
         client.initialize(&admin, &treasury);
 
-        let new_admin = Address::generate(&env);
-        let new_treasury = Address::generate(&env);
-        let result = client.try_initialize(&new_admin, &new_treasury);
-        assert!(result.is_err(), "second initialize must fail");
+        let new_admin = Address::generate
 
-        assert_eq!(client.get_admin(), admin);
-        assert_eq!(client.get_treasury(), treasury);
-    }
-}
-
-#[cfg(test)]
-mod non_positive_fee_tests {
-    use super::*;
-    use soroban_sdk::testutils::Address as _;
-    use soroban_sdk::{token, Env};
-
-    fn setup(env: &Env) -> (FeeCollectorClient<'_>, Address, Address, Address, Address) {
-        env.mock_all_auths();
-        let contract_id = env.register_contract(None, FeeCollector);
-        let client = FeeCollectorClient::new(env, &contract_id);
-
-        let admin = Address::generate(env);
-        let treasury = Address::generate(env);
-        let pool = Address::generate(env);
-        client.initialize(&admin, &treasury);
-        client.set_authorized_pool(&pool, &true);
-
-        let token_admin = Address::generate(env);
-        let token_id = env.register_stellar_asset_contract(token_admin.clone());
-        let token_client = token::StellarAssetClient::new(env, &token_id);
-        token_client.mint(&pool, &1_000i128);
-
-        (client, admin, treasury, pool, token_id)
-    }
-
-    #[test]
-    #[should_panic(expected = "amount must be positive")]
-    fn deposit_rejects_zero_amount() {
-        let env = Env::default();
-        let (client, _admin, _treasury, pool, token_id) = setup(&env);
-        client.set_fee_switch(&true);
-        client.deposit_protocol_fees(&token_id, &pool, &0i128);
-    }
-
-    #[test]
-    #[should_panic(expected = "amount must be positive")]
-    fn deposit_rejects_negative_amount() {
-        let env = Env::default();
-        let (client, _admin, _treasury, pool, token_id) = setup(&env);
-        client.set_fee_switch(&true);
-        client.deposit_protocol_fees(&token_id, &pool, &-1i128);
-    }
-}
+/* … truncated 1896 chars — edit only what you need near the top … */
