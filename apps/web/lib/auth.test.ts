@@ -1,98 +1,63 @@
-import { authenticateWallet } from './auth';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-describe('authenticateWallet', () => {
-  const walletAddress = 'GABC123';
-  const nonce = 'test-nonce';
-  const signature = 'test-signature';
-  const jwt = 'test-jwt';
+const freighterSignMessage = vi.fn();
+const walletsKitSignMessage = vi.fn();
 
-  let fetchMock: jest.Mock;
-  let signMessage: jest.Mock;
+vi.mock('@stellar/freighter-api', () => ({
+  signMessage: (...args: unknown[]) => freighterSignMessage(...args),
+}));
 
+vi.mock('@creit.tech/stellar-wallets-kit', () => ({
+  StellarWalletsKit: {
+    signMessage: (...args: unknown[]) => walletsKitSignMessage(...args),
+  },
+}));
+
+import { resolveMessageSigner } from './auth';
+
+describe('resolveMessageSigner', () => {
   beforeEach(() => {
-    localStorage.clear();
-    fetchMock = jest.fn();
-    signMessage = jest.fn().mockResolvedValue(signature);
-    (global as any).fetch = fetchMock;
+    freighterSignMessage.mockReset();
+    walletsKitSignMessage.mockReset();
   });
 
-  afterEach(() => {
-    jest.restoreAllMocks();
+  it('delegates to Freighter native signMessage for freighter wallet kind', async () => {
+    freighterSignMessage.mockResolvedValue({ signedMessage: 'freighter-signed' });
+
+    const signer = resolveMessageSigner('freighter');
+    const result = await signer('hello', 'GADDRESS');
+
+    expect(freighterSignMessage).toHaveBeenCalledWith('hello', { address: 'GADDRESS' });
+    expect(result).toBe('freighter-signed');
   });
 
-  it('runs the full handshake, persists the JWT, and returns it', async () => {
-    fetchMock
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({ nonce }),
-      })
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({ token: jwt }),
-      });
+  it('uses wallets-kit signMessage for xbull when available', async () => {
+    walletsKitSignMessage.mockResolvedValue({ signedMessage: 'xbull-signed' });
 
-    const result = await authenticateWallet(walletAddress, signMessage);
+    const signer = resolveMessageSigner('xbull');
+    const result = await signer('hello', 'GADDRESS');
 
-    expect(fetchMock).toHaveBeenNthCalledWith(
-      1,
-      expect.stringContaining('/auth/nonce'),
-      expect.objectContaining({
-        method: 'POST',
-        body: expect.stringContaining(walletAddress),
-      }),
-    );
-    expect(signMessage).toHaveBeenCalledWith(nonce);
-    expect(fetchMock).toHaveBeenNthCalledWith(
-      2,
-      expect.stringContaining('/auth/verify'),
-      expect.objectContaining({
-        method: 'POST',
-        body: expect.stringContaining(signature),
-      }),
-    );
-    expect(localStorage.getItem('swyft_auth_token')).toBe(jwt);
-    expect(result).toBe(jwt);
+    expect(walletsKitSignMessage).toHaveBeenCalledWith('hello', 'GADDRESS');
+    expect(freighterSignMessage).not.toHaveBeenCalled();
+    expect(result).toBe('xbull-signed');
   });
 
-  it('throws when nonce issuance fails', async () => {
-    fetchMock.mockResolvedValueOnce({
-      ok: false,
-      status: 500,
-      json: async () => ({ error: 'nonce failed' }),
-    });
+  it('falls back to Freighter for xbull when wallets-kit signMessage is unavailable', async () => {
+    const original = (await import('@creit.tech/stellar-wallets-kit')).StellarWalletsKit as {
+      signMessage?: unknown;
+    };
+    const saved = original.signMessage;
+    original.signMessage = undefined;
+    freighterSignMessage.mockResolvedValue({ signedMessage: 'fallback-signed' });
 
-    await expect(authenticateWallet(walletAddress, signMessage)).rejects.toThrow();
-    expect(signMessage).not.toHaveBeenCalled();
-    expect(localStorage.getItem('swyft_auth_token')).toBeNull();
-  });
+    try {
+      const signer = resolveMessageSigner('xbull');
+      const result = await signer('hello', 'GADDRESS');
 
-  it('throws when the wallet rejects signing', async () => {
-    fetchMock.mockResolvedValueOnce({
-      ok: true,
-      json: async () => ({ nonce }),
-    });
-    signMessage.mockRejectedValueOnce(new Error('User rejected'));
-
-    await expect(authenticateWallet(walletAddress, signMessage)).rejects.toThrow(
-      'User rejected',
-    );
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(localStorage.getItem('swyft_auth_token')).toBeNull();
-  });
-
-  it('throws when verification fails', async () => {
-    fetchMock
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({ nonce }),
-      })
-      .mockResolvedValueOnce({
-        ok: false,
-        status: 401,
-        json: async () => ({ error: 'invalid signature' }),
-      });
-
-    await expect(authenticateWallet(walletAddress, signMessage)).rejects.toThrow();
-    expect(localStorage.getItem('swyft_auth_token')).toBeNull();
+      expect(freighterSignMessage).toHaveBeenCalledWith('hello', { address: 'GADDRESS' });
+      expect(result).toBe('fallback-signed');
+    } finally {
+      original.signMessage = saved;
+    }
   });
 });
