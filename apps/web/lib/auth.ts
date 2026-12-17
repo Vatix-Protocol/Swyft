@@ -32,7 +32,7 @@ export function clearAuthToken(): void {
  * The returned function accepts a `(message, address)` pair and returns the
  * signed message string.
  */
-async function resolveMessageSigner(
+export async function resolveMessageSigner(
   walletKind: 'freighter' | 'xbull',
   walletAddress: string
 ): Promise<(message: string) => Promise<string>> {
