@@ -138,6 +138,33 @@ fn setup_unwired() -> (Env, Address, Address, Address, Address) {
 }
 
 #[test]
+fn test_setup_unwired_deploys_pool_with_real_tokens_and_admin_without_oracle() {
+    let (env, cl_pool_id, admin, token_0, token_1) = setup_unwired();
+    let client = ClPoolClient::new(&env, &cl_pool_id);
+
+    // Real token contracts: each address hosts a Stellar asset contract.
+    let token_0_client = token::Client::new(&env, &token_0);
+    let token_1_client = token::Client::new(&env, &token_1);
+    assert_eq!(token_0_client.decimals(), 7);
+    assert_eq!(token_1_client.decimals(), 7);
+
+    // Admin is wired: an admin-gated call succeeds under mocked auths.
+    let oracle_id = env.register(OracleAdapter, ());
+    client.set_oracle(&oracle_id);
+    assert_eq!(client.get_oracle(), oracle_id);
+
+    // No oracle was wired by setup_unwired itself: a fresh pool reports none.
+    let (env2, cl_pool_id2, _admin2, _token_0_2, _token_1_2) = setup_unwired();
+    let client2 = ClPoolClient::new(&env2, &cl_pool_id2);
+    assert_eq!(client2.try_get_oracle(), Err(Ok(PoolError::NoOracle)));
+
+    // The admin address is distinct from the pool and token addresses.
+    assert_ne!(admin, cl_pool_id);
+    assert_ne!(admin, token_0);
+    assert_ne!(admin, token_1);
+}
+
+#[test]
 fn test_set_oracle_rejects_pool_address() {
     let (env, cl_pool_id, _admin, _token_0, _token_1) = setup_unwired();
     let client = ClPoolClient::new(&env, &cl_pool_id);

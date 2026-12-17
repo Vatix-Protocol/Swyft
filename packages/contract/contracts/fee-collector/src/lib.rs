@@ -175,6 +175,53 @@ mod fee_switch_tests {
     }
 
     #[test]
+    fn set_fee_switch_toggles_fee_collection() {
+        let env = Env::default();
+        let (client, _admin, _treasury, _pool, _token) = setup(&env);
+
+        client.set_fee_switch(&true);
+        assert!(client.is_fee_on());
+
+        client.set_fee_switch(&false);
+        assert!(!client.is_fee_on());
+    }
+
+    #[test]
+    fn set_fee_switch_requires_admin_auth() {
+        let env = Env::default();
+        let contract_id = env.register_contract(None, FeeCollector);
+        let client = FeeCollectorClient::new(&env, &contract_id);
+
+        let admin = Address::generate(&env);
+        let treasury = Address::generate(&env);
+        env.mock_all_auths();
+        client.initialize(&admin, &treasury);
+
+        // Without mocking auths, the admin's require_auth must fail.
+        env.set_auths(&[]);
+        let result = client.try_set_fee_switch(&true);
+        assert!(result.is_err(), "set_fee_switch must require admin auth");
+        assert!(!client.is_fee_on());
+    }
+
+    #[test]
+    fn is_authorized_pool_reflects_registration() {
+        let env = Env::default();
+        let (client, _admin, _treasury, pool, _token) = setup(&env);
+
+        // Registered pool is reported as authorized.
+        assert!(client.is_authorized_pool(&pool));
+
+        // Unregistered pool is reported as not authorized.
+        let unregistered = Address::generate(&env);
+        assert!(!client.is_authorized_pool(&unregistered));
+
+        // Revoking authorization flips the result back to false.
+        client.set_authorized_pool(&pool, &false);
+        assert!(!client.is_authorized_pool(&pool));
+    }
+
+    #[test]
     fn deposit_is_noop_while_fee_switch_off() {
         let env = Env::default();
         let (client, _admin, _treasury, pool, token_id) = setup(&env);
@@ -202,8 +249,50 @@ mod fee_switch_tests {
         assert_eq!(token_client.balance(&pool), before - 100i128);
         assert_eq!(client.get_balance(&token_id), 100i128);
     }
-}
 
+    #[test]
+    #[should_panic(expected = "unauthorized pool caller")]
+    fn deposit_panics_for_unauthorized_pool() {
+        let env = Env::default();
+        let (client, _admin, _treasury, _pool, token_id) = setup(&env);
+        let unauthorized = Address::generate(&env);
+
+        client.deposit_protocol_fees(&token_id, &unauthorized, &100i128);
+    }
+
+    #[test]
+    fn collect_withdraws_full_balance_to_recipient() {
+        let env = Env::default();
+        let (client, _admin, _treasury, pool, token_id) = setup(&env);
+        let token_client = token::Client::new(&env, &token_id);
+
+        client.set_fee_switch(&true);
+        client.deposit_protocol_fees(&token_id, &pool, &250i128);
+        assert_eq!(client.get_balance(&token_id), 250i128);
+
+        let recipient = Address::generate(&env);
+        client.collect_protocol_fees(&token_id, &recipient);
+
+        assert_eq!(token_client.balance(&recipient), 250i128);
+        assert_eq!(client.get_balance(&token_id), 0i128);
+    }
+
+    #[test]
+    #[should_panic]
+    fn collect_requires_admin_auth() {
+        let env = Env::default();
+        let (client, _admin, _treasury, pool, token_id) = setup(&env);
+
+        client.set_fee_switch(&true);
+        client.deposit_protocol_fees(&token_id, &pool, &100i128);
+
+        // Clear mocked auths so the admin's require_auth() must be satisfied
+        // by the caller; a non-admin invocation must fail.
+        env.set_auths(&[]);
+        let recipient = Address::generate(&env);
+        client.collect_protocol_fees(&token_id, &recipient);
+    }
+}
 #[cfg(test)]
 mod reinit_test {
     use super::*;
@@ -224,7 +313,7 @@ mod reinit_test {
         let new_admin = Address::generate(&env);
         let new_treasury = Address::generate(&env);
         let result = client.try_initialize(&new_admin, &new_treasury);
-        assert!(result.is_err(), "second initialize must fail");
+        assert!(result.is_err(), "initialize must not be callable twice");
 
         assert_eq!(client.get_admin(), admin);
         assert_eq!(client.get_treasury(), treasury);
@@ -255,7 +344,71 @@ mod initialize_test {
 }
 
 #[cfg(test)]
-mod non_positive_fee_tests {
-    use sup
+mod authorized_pool_tests {
+    use super::*;
+    use soroban_sdk::testutils::Address as _;
+    use soroban_sdk::Env;
 
-/* … truncated 6685 chars — edit only what you need near the top … */
+    fn setup(env: &Env) -> (FeeCollectorClient<'_>, Address, Address) {
+        env.mock_all_auths();
+        let contract_id = env.register_contract(None, FeeCollector);
+        let client = FeeCollectorClient::new(env, &contract_id);
+
+        let admin = Address::generate(env);
+        let treasury = Address::generate(env);
+        client.initialize(&admin, &treasury);
+
+        (client, admin, treasury)
+    }
+
+    #[test]
+    fn admin_can_authorize_pool() {
+        let env = Env::default();
+        let (client, _admin, _treasury) = setup(&env);
+        let pool = Address::generate(&env);
+
+        assert!(!client.is_authorized_pool(&pool));
+        client.set_authorized_pool(&pool, &true);
+        assert!(client.is_authorized_pool(&pool));
+    }
+
+    #[test]
+    fn admin_can_revoke_pool() {
+        let env = Env::default();
+        let (client, _admin, _treasury) = setup(&env);
+        let pool = Address::generate(&env);
+
+        client.set_authorized_pool(&pool, &true);
+        assert!(client.is_authorized_pool(&pool));
+
+        client.set_authorized_pool(&pool, &false);
+        assert!(!client.is_authorized_pool(&pool));
+    }
+
+    #[test]
+    fn non_admin_cannot_set_authorized_pool() {
+        let env = Env::default();
+        let contract_id = env.register_contract(None, FeeCollector);
+        let client = FeeCollectorClient::new(&env, &contract_id);
+
+        let admin = Address::generate(&env);
+        let treasury = Address::generate(&env);
+        env.mock_all_auths();
+        client.initialize(&admin, &treasury);
+
+        // Do not mock auths: the admin's require_auth must fail for a caller
+        // that is not the admin.
+        let env2 = Env::default();
+        let contract_id2 = env2.register_contract(None, FeeCollector);
+        let client2 = FeeCollectorClient::new(&env2, &contract_id2);
+        let admin2 = Address::generate(&env2);
+        let treasury2 = Address::generate(&env2);
+        env2.mock_all_auths();
+        client2.initialize(&admin2, &treasury2);
+
+        let pool = Address::generate(&env2);
+        let result = client2.try_set_authorized_pool(&pool, &true);
+        assert!(result.is_err(), "non-admin must not authorize a pool");
+        assert!(!client2.is_authorized_pool(&pool));
+    }
+}

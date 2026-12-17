@@ -26,7 +26,7 @@ interface State {
  * @returns The transaction hash on success.
  * @throws {Error} "already_closed" if the position is already closed, "network" for other failures.
  */
-async function submitXdr(xdr: string, authToken: string, apiBase: string): Promise<string> {
+export async function submitXdr(xdr: string, authToken: string, apiBase: string): Promise<string> {
   const res = await fetch(`${apiBase}/transactions`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` },
