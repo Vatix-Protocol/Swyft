@@ -1,4 +1,4 @@
-import { validateInternalApiKeyConfig } from './internal-key.guard';
+import { checkKeyRing, validateInternalApiKeyConfig } from './internal-key.guard';
 
 describe('validateInternalApiKeyConfig', () => {
   const originalEnv = process.env;
@@ -46,5 +46,19 @@ describe('validateInternalApiKeyConfig', () => {
       process.env.INTERNAL_API_KEY = 'a-real-secret-value';
       expect(() => validateInternalApiKeyConfig()).not.toThrow();
     });
+  });
+});
+
+describe('checkKeyRing', () => {
+  const ring = { current: 'current-secret', previous: 'previous-secret' };
+
+  it('accepts a key present in the ring', () => {
+    const result = checkKeyRing('current-secret', ring);
+    expect(result).toBe(true);
+  });
+
+  it('rejects a missing or unknown key', () => {
+    expect(checkKeyRing(undefined, ring)).toBe(false);
+    expect(checkKeyRing('not-in-ring', ring)).toBe(false);
   });
 });
