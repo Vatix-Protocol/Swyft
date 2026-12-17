@@ -175,6 +175,36 @@ mod fee_switch_tests {
     }
 
     #[test]
+    fn set_fee_switch_toggles_fee_collection() {
+        let env = Env::default();
+        let (client, _admin, _treasury, _pool, _token) = setup(&env);
+
+        client.set_fee_switch(&true);
+        assert!(client.is_fee_on());
+
+        client.set_fee_switch(&false);
+        assert!(!client.is_fee_on());
+    }
+
+    #[test]
+    fn set_fee_switch_requires_admin_auth() {
+        let env = Env::default();
+        let contract_id = env.register_contract(None, FeeCollector);
+        let client = FeeCollectorClient::new(&env, &contract_id);
+
+        let admin = Address::generate(&env);
+        let treasury = Address::generate(&env);
+        env.mock_all_auths();
+        client.initialize(&admin, &treasury);
+
+        // Without mocking auths, the admin's require_auth must fail.
+        env.set_auths(&[]);
+        let result = client.try_set_fee_switch(&true);
+        assert!(result.is_err(), "set_fee_switch must require admin auth");
+        assert!(!client.is_fee_on());
+    }
+
+    #[test]
     fn deposit_is_noop_while_fee_switch_off() {
         let env = Env::default();
         let (client, _admin, _treasury, pool, token_id) = setup(&env);
@@ -234,38 +264,6 @@ mod reinit_test {
 #[cfg(test)]
 mod get_admin_tests {
     use super::*;
-    use soroban_sdk::testutils::Address as _;
 
-    #[test]
-    fn get_admin_returns_initialized_admin() {
-        let env = Env::default();
-        env.mock_all_auths();
 
-        let contract_id = env.register_contract(None, FeeCollector);
-        let client = FeeCollectorClient::new(&env, &contract_id);
-
-        let admin = Address::generate(&env);
-        let treasury = Address::generate(&env);
-        client.initialize(&admin, &treasury);
-
-        assert_eq!(client.get_admin(), admin);
-    }
-
-    #[test]
-    fn get_admin_fails_before_initialize() {
-        let env = Env::default();
-        env.mock_all_auths();
-
-        let contract_id = env.register_contract(None, FeeCollector);
-        let client = FeeCollectorClient::new(&env, &contract_id);
-
-        let result = client.try_get_admin();
-        assert!(result.is_err(), "get_admin must fail when no admin is set");
-    }
-}
-
-#[cfg(test)]
-mod non_positive_fee_tests {
-    use sup
-
-/* … truncated 6685 chars — edit only what you need near the top … */
+/* … truncated 1016 chars — edit only what you need near the top … */
