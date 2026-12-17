@@ -259,42 +259,6 @@ async function runLoadTest(config, { logger = console } = {}) {
   await Promise.all(Array.from({ length: config.concurrency }, () => worker()));
 
   const sorted = stats.latencies.slice().sort((a, b) => a - b);
-  const p95 = sorted.length ? sorted[Math.floor(sorted.length * 0.95)] : 0;
-  const summary = {
-    level: 'info',
-    network: config.network,
-    allowWrites: config.allowWrites,
-    issued: stats.issued,
-    ok: stats.ok,
-    failed: stats.failed,
-    p95LatencyMs: p95,
-  };
-  logger.log(JSON.stringify(summary));
-  return summary;
-}
+  const p95 = sorted.length ? sorted
 
-async function main() {
-  try {
-    const config = resolveConfig();
-    await runLoadTest(config);
-  } catch (err) {
-    const code = err instanceof LoadTestError ? err.code : ERROR_CODES.REQUEST_FAILED;
-    process.stderr.write(JSON.stringify({ level: 'error', code, message: err.message }) + '\n');
-    process.exitCode = 1;
-  }
-}
-
-if (require.main === module) {
-  main();
-}
-
-module.exports = {
-  ERROR_CODES,
-  NETWORKS,
-  LoadTestError,
-  Budget,
-  resolveConfig,
-  issueRequest,
-  runLoadTest,
-  newCorrelationId,
-};
+/* … truncated 825 chars — edit only what you need near the top … */
