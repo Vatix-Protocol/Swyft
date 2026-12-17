@@ -1,4 +1,19 @@
-import { validateInternalApiKeyConfig } from './internal-key.guard';
+import { safeEqual, validateInternalApiKeyConfig } from './internal-key.guard';
+
+describe('safeEqual', () => {
+  it('returns true for equal inputs', () => {
+    expect(safeEqual('secret-key', 'secret-key')).toBe(true);
+  });
+
+  it('returns false for differing inputs of the same length', () => {
+    expect(safeEqual('secret-key', 'secret-kez')).toBe(false);
+  });
+
+  it('returns false without throwing on length mismatch', () => {
+    expect(() => safeEqual('short', 'a-much-longer-value')).not.toThrow();
+    expect(safeEqual('short', 'a-much-longer-value')).toBe(false);
+  });
+});
 
 describe('validateInternalApiKeyConfig', () => {
   const originalEnv = process.env;
