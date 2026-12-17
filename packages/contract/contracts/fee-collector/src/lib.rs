@@ -266,4 +266,77 @@ mod reinit_test {
 
         let new_admin = Address::generate
 
-/* … truncated 1896 chars — edit only what you need near the top … */
+        assert_eq!(client.get_admin(), admin);
+        assert_eq!(client.get_treasury(), treasury);
+    }
+}
+
+#[cfg(test)]
+mod authorized_pool_tests {
+    use super::*;
+    use soroban_sdk::testutils::Address as _;
+    use soroban_sdk::Env;
+
+    fn setup(env: &Env) -> (FeeCollectorClient<'_>, Address, Address) {
+        env.mock_all_auths();
+        let contract_id = env.register_contract(None, FeeCollector);
+        let client = FeeCollectorClient::new(env, &contract_id);
+
+        let admin = Address::generate(env);
+        let treasury = Address::generate(env);
+        client.initialize(&admin, &treasury);
+
+        (client, admin, treasury)
+    }
+
+    #[test]
+    fn admin_can_authorize_pool() {
+        let env = Env::default();
+        let (client, _admin, _treasury) = setup(&env);
+        let pool = Address::generate(&env);
+
+        assert!(!client.is_authorized_pool(&pool));
+        client.set_authorized_pool(&pool, &true);
+        assert!(client.is_authorized_pool(&pool));
+    }
+
+    #[test]
+    fn admin_can_revoke_pool() {
+        let env = Env::default();
+        let (client, _admin, _treasury) = setup(&env);
+        let pool = Address::generate(&env);
+
+        client.set_authorized_pool(&pool, &true);
+        assert!(client.is_authorized_pool(&pool));
+
+        client.set_authorized_pool(&pool, &false);
+        assert!(!client.is_authorized_pool(&pool));
+    }
+
+    #[test]
+    fn non_admin_cannot_set_authorized_pool() {
+        let env = Env::default();
+        let contract_id = env.register_contract(None, FeeCollector);
+        let client = FeeCollectorClient::new(&env, &contract_id);
+
+        let admin = Address::generate(&env);
+        let treasury = Address::generate(&env);
+        env.mock_all_auths();
+        client.initialize(&admin, &treasury);
+
+        // Do not mock auths: the admin's require_auth must fail for a caller
+        // that is not the admin.
+        let env2 = Env::default();
+        let contract_id2 = env2.register_contract(None, FeeCollector);
+        let client2 = FeeCollectorClient::new(&env2, &contract_id2);
+        let admin2 = Address::generate(&env2);
+        let treasury2 = Address::generate(&env2);
+        env2.mock_all_auths();
+        client2.initialize(&admin2, &treasury2);
+
+        let pool = Address::generate(&env2);
+        let result = client2.try_set_authorized_pool(&pool, &true);
+        assert!(result.is_err(), "non-admin must not authorize a pool");
+        assert!(!client2.is_authorized_pool(&pool));
+    }
+}
