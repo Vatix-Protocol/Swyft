@@ -321,6 +321,29 @@ mod reinit_test {
 }
 
 #[cfg(test)]
+mod initialize_test {
+    use super::*;
+    use soroban_sdk::testutils::Address as _;
+
+    #[test]
+    fn initialize_sets_admin_and_treasury() {
+        let env = Env::default();
+        env.mock_all_auths();
+
+        let contract_id = env.register_contract(None, FeeCollector);
+        let client = FeeCollectorClient::new(&env, &contract_id);
+
+        let admin = Address::generate(&env);
+        let treasury = Address::generate(&env);
+        client.initialize(&admin, &treasury);
+
+        assert_eq!(client.get_admin(), admin);
+        assert_eq!(client.get_treasury(), treasury);
+        assert!(!client.is_fee_on());
+    }
+}
+
+#[cfg(test)]
 mod authorized_pool_tests {
     use super::*;
     use soroban_sdk::testutils::Address as _;
