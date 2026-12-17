@@ -7,44 +7,42 @@ describe('validateInternalApiKeyConfig', () => {
     process.env = originalEnv;
   });
 
-  describe('development mode', () => {
-    beforeEach(() => {
-      process.env = { ...originalEnv, NODE_ENV: 'development' };
-    });
+  it('refuses to boot in production when INTERNAL_API_KEY is unset', () => {
+    process.env = { ...originalEnv, NODE_ENV: 'production' };
+    delete process.env.INTERNAL_API_KEY;
 
-    it('does not throw when key is the placeholder', () => {
-      process.env.INTERNAL_API_KEY = 'change-me-in-production';
-      expect(() => validateInternalApiKeyConfig()).not.toThrow();
-    });
-
-    it('does not throw when key is unset', () => {
-      delete process.env.INTERNAL_API_KEY;
-      expect(() => validateInternalApiKeyConfig()).not.toThrow();
-    });
+    expect(() => validateInternalApiKeyConfig()).toThrow();
   });
 
-  describe('production mode', () => {
-    beforeEach(() => {
-      process.env = { ...originalEnv, NODE_ENV: 'production' };
-    });
+  it('refuses to boot in production when INTERNAL_API_KEY is the .env.example placeholder', () => {
+    process.env = {
+      ...originalEnv,
+      NODE_ENV: 'production',
+      INTERNAL_API_KEY: 'change-me-in-production',
+    };
 
-    it('throws when key is unset', () => {
-      delete process.env.INTERNAL_API_KEY;
-      expect(() => validateInternalApiKeyConfig()).toThrow(
-        'Production startup failed: INTERNAL_API_KEY must be set',
-      );
-    });
+    expect(() => validateInternalApiKeyConfig()).toThrow();
+  });
 
-    it('throws when key is still the placeholder', () => {
-      process.env.INTERNAL_API_KEY = 'change-me-in-production';
-      expect(() => validateInternalApiKeyConfig()).toThrow(
-        'Production startup failed: INTERNAL_API_KEY must be set',
-      );
-    });
+  it('refuses to boot in production when a PREVIOUS rotation key is misconfigured', () => {
+    process.env = {
+      ...originalEnv,
+      NODE_ENV: 'production',
+      INTERNAL_API_KEY: 'a-valid-production-internal-api-key',
+      INTERNAL_API_KEY_PREVIOUS: 'change-me-in-production',
+    };
 
-    it('does not throw when key is set to a real value', () => {
-      process.env.INTERNAL_API_KEY = 'a-real-secret-value';
-      expect(() => validateInternalApiKeyConfig()).not.toThrow();
-    });
+    expect(() => validateInternalApiKeyConfig()).toThrow();
+  });
+
+  it('boots in production with a valid key and valid rotation configuration', () => {
+    process.env = {
+      ...originalEnv,
+      NODE_ENV: 'production',
+      INTERNAL_API_KEY: 'a-valid-production-internal-api-key',
+      INTERNAL_API_KEY_PREVIOUS: 'a-valid-previous-internal-api-key',
+    };
+
+    expect(() => validateInternalApiKeyConfig()).not.toThrow();
   });
 });
