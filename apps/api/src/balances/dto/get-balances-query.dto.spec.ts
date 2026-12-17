@@ -1,12 +1,30 @@
 import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
-import { GetBalancesQueryDto } from './get-balances-query.dto';
+import { GetBalancesQueryDto, trimString } from './get-balances-query.dto';
 
 const WALLET = 'GCEZWKCA5VLDNRLN3RPRJMRZOX3Z6G5CHCGSNFHEYVXM3XOJMDS674JZ';
 
 function validationErrors(value: Record<string, unknown>) {
   return validateSync(plainToInstance(GetBalancesQueryDto, value));
 }
+
+describe('trimString', () => {
+  it('trims leading and trailing whitespace from strings', () => {
+    expect(trimString('  hello  ')).toBe('hello');
+    expect(trimString('\t\nvalue\r\n')).toBe('value');
+  });
+
+  it('leaves already-trimmed strings unchanged', () => {
+    expect(trimString('value')).toBe('value');
+  });
+
+  it('returns non-string values unchanged', () => {
+    expect(trimString(undefined)).toBeUndefined();
+    expect(trimString(null)).toBeNull();
+    expect(trimString(42)).toBe(42);
+    expect(trimString(['a'])).toEqual(['a']);
+  });
+});
 
 describe('GetBalancesQueryDto', () => {
   it('accepts a valid wallet with the default projection', () => {
