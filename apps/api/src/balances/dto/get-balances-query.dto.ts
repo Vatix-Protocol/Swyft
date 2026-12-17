@@ -37,7 +37,7 @@ export type BalancesView =
 
 const CORRELATION_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 
-function trimString(value: unknown): unknown {
+export function trimString(value: unknown): unknown {
   return typeof value === 'string' ? value.trim() : value;
 }
 
