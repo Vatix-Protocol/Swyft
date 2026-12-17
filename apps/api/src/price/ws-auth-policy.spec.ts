@@ -1,4 +1,4 @@
-import { positiveInt } from './ws-auth-policy';
+import { authenticateWsHandshake, positiveInt } from './ws-auth-policy';
 
 describe('positiveInt', () => {
   it('returns the configured positive integer value', () => {
@@ -13,5 +13,21 @@ describe('positiveInt', () => {
     expect(positiveInt('-3', 7)).toBe(7);
     expect(positiveInt('abc', 7)).toBe(7);
     expect(positiveInt('1.5', 7)).toBe(7);
+  });
+});
+
+describe('authenticateWsHandshake', () => {
+  it('reads the token from the ?token= query parameter on the handshake request', () => {
+    const request = { url: '/price/ws?token=abc123' } as any;
+    const result = authenticateWsHandshake(request);
+    expect(result).toBeTruthy();
+  });
+
+  it('rejects the handshake when the token is missing or invalid', () => {
+    const missing = { url: '/price/ws' } as any;
+    expect(authenticateWsHandshake(missing)).toBeFalsy();
+
+    const invalid = { url: '/price/ws?token=not-a-valid-token' } as any;
+    expect(authenticateWsHandshake(invalid)).toBeFalsy();
   });
 });
