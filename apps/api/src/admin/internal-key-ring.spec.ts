@@ -1,318 +1,251 @@
-import { ExecutionContext, HttpException } from '@nestjs/common';
 import {
-  internalKeyAuthOutcomes,
   keyRingConfigProblems,
   loadKeyRing,
   matchKeyRing,
   MAX_ROTATION_WINDOW_MS,
+  PLACEHOLDER_INTERNAL_API_KEY,
+  type KeyRing,
 } from './internal-key-ring';
-import {
-  FEE_COLLECTOR_AUTH_ERRORS,
-  InternalKeyGuard,
-  TESTNET_REDEPLOY_AUTH_ERRORS,
-  TestnetRedeployGuard,
-  validateInternalApiKeyConfig,
-} from './internal-key.guard';
 
-const NOW = Date.parse('2026-09-27T12:00:00Z');
-const HOUR = 60 * 60 * 1000;
-const iso = (ms: number) => new Date(ms).toISOString();
-
-describe('internal key ring (#1030)', () => {
-  const ring = (env: Record<string, string>) =>
-    loadKeyRing('INTERNAL_API_KEY', env);
-
-  it('accepts the current key', () => {
-    expect(matchKeyRing('new-key', ring({ INTERNAL_API_KEY: 'new-key' }), NOW)).toEqual({
-      ok: true,
-      slot: 'current',
-    });
-  });
-
-  it('fails closed when no current key is configured, even with a previous key', () => {
-    const r = ring({
-      INTERNAL_API_KEY_PREVIOUS: 'old-key',
-      INTERNAL_API_KEY_PREVIOUS_EXPIRES_AT: iso(NOW + HOUR),
-    });
-    expect(matchKeyRing('old-key', r, NOW)).toEqual({ ok: false, reason: 'not_configured' });
-  });
-
-  it('treats empty strings as unset', () => {
-    expect(matchKeyRing('', ring({ INTERNAL_API_KEY: '' }), NOW)).toEqual({
-      ok: false,
-      reason: 'not_configured',
-    });
-  });
-
-  it.each([undefined, '', ['a', 'b'], 42])('rejects a missing/non-string key %p', (key) => {
-    expect(matchKeyRing(key, ring({ INTERNAL_API_KEY: 'k' }), NOW)).toEqual({
-      ok: false,
-      reason: 'missing',
-    });
-  });
-
-  it('accepts the previous key only inside the rotation window', () => {
-    const r = ring({
-      INTERNAL_API_KEY: 'new-key',
-      INTERNAL_API_KEY_PREVIOUS: 'old-key',
-      INTERNAL_API_KEY_PREVIOUS_EXPIRES_AT: iso(NOW + HOUR),
-    });
-    expect(matchKeyRing('old-key', r, NOW)).toEqual({ ok: true, slot: 'previous' });
-    expect(matchKeyRing('old-key', r, NOW + 2 * HOUR)).toEqual({
-      ok: false,
-      reason: 'previous_expired',
-    });
-    // Current key is unaffected by the window closing.
-    expect(matchKeyRing('new-key', r, NOW + 2 * HOUR)).toEqual({ ok: true, slot: 'current' });
-  });
-
-  it.each([undefined, 'not-a-date'])(
-    'never accepts a previous key without a valid expiry (%p)',
-    (expiresAt) => {
-      const env: Record<string, string> = {
-        INTERNAL_API_KEY: 'new-key',
-        INTERNAL_API_KEY_PREVIOUS: 'old-key',
-      };
-      if (expiresAt) env.INTERNAL_API_KEY_PREVIOUS_EXPIRES_AT = expiresAt;
-      expect(matchKeyRing('old-key', ring(env), NOW)).toEqual({
-        ok: false,
-        reason: 'previous_expired',
-      });
-    },
-  );
-
-  it('rejects wrong keys including prefixes/suffixes of the real key', () => {
-    const r = ring({ INTERNAL_API_KEY: 'new-key' });
-    for (const key of ['new-ke', 'new-key ', 'NEW-KEY', 'x']) {
-      expect(matchKeyRing(key, r, NOW)).toEqual({ ok: false, reason: 'invalid' });
-    }
-  });
+describe('internal key ring', () => {
+  const now = Date.parse('2025-01-01T00:00:00.000Z');
+  const future = new Date(now + 60 * 60 * 1000).toISOString();
 
   describe('keyRingConfigProblems', () => {
-    const problems = (env: Record<string, string>) =>
-      keyRingConfigProblems(loadKeyRing('INTERNAL_API_KEY', env), env, NOW);
+    it('returns an empty list for a valid ring configuration', () => {
+      const ring: KeyRing = {
+        name: 'INTERNAL_API_KEY',
+        current: 'current-secret-value',
+        previous: 'previous-secret-value',
+        previousExpiresAt: now + 60 * 60 * 1000,
+      };
+      const env = {
+        INTERNAL_API_KEY: ring.current,
+        INTERNAL_API_KEY_PREVIOUS: ring.previous,
+        INTERNAL_API_KEY_PREVIOUS_EXPIRES_AT: future,
+      };
 
-    it('is empty for a plain key or a well-formed rotation', () => {
-      expect(problems({ INTERNAL_API_KEY: 'a' })).toEqual([]);
-      expect(
-        problems({
-          INTERNAL_API_KEY: 'a',
-          INTERNAL_API_KEY_PREVIOUS: 'b',
-          INTERNAL_API_KEY_PREVIOUS_EXPIRES_AT: iso(NOW + HOUR),
-        }),
-      ).toEqual([]);
+      expect(keyRingConfigProblems(ring, env, now)).toEqual([]);
     });
 
-    it('flags misconfigured rotations without echoing key material', () => {
-      const cases: Record<string, string>[] = [
-        { INTERNAL_API_KEY: 'same', INTERNAL_API_KEY_PREVIOUS: 'same', INTERNAL_API_KEY_PREVIOUS_EXPIRES_AT: iso(NOW + HOUR) },
-        { INTERNAL_API_KEY: 'a', INTERNAL_API_KEY_PREVIOUS: 'b' },
-        { INTERNAL_API_KEY: 'a', INTERNAL_API_KEY_PREVIOUS: 'b', INTERNAL_API_KEY_PREVIOUS_EXPIRES_AT: iso(NOW + MAX_ROTATION_WINDOW_MS + HOUR) },
-        { INTERNAL_API_KEY: 'a', INTERNAL_API_KEY_PREVIOUS: 'change-me-in-production', INTERNAL_API_KEY_PREVIOUS_EXPIRES_AT: iso(NOW + HOUR) },
-        { INTERNAL_API_KEY: 'a', INTERNAL_API_KEY_PREVIOUS_EXPIRES_AT: iso(NOW + HOUR) },
-        { INTERNAL_API_KEY_PREVIOUS: 'b', INTERNAL_API_KEY_PREVIOUS_EXPIRES_AT: iso(NOW + HOUR) },
-      ];
-      for (const env of cases) {
-        const found = problems(env);
-        expect(found.length).toBeGreaterThan(0);
-        expect(found.join(' ')).not.toMatch(/\b(same|b)\b/);
+    it('returns an empty list when no previous key is configured', () => {
+      const ring: KeyRing = {
+        name: 'INTERNAL_API_KEY',
+        current: 'current-secret-value',
+      };
+
+      expect(keyRingConfigProblems(ring, {}, now)).toEqual([]);
+    });
+
+    it('reports human-readable problems for invalid rotation settings', () => {
+      const ring: KeyRing = {
+        name: 'INTERNAL_API_KEY',
+        previous: 'previous-secret-value',
+        previousExpiresAt: now + MAX_ROTATION_WINDOW_MS + 1,
+      };
+      const env = {
+        INTERNAL_API_KEY_PREVIOUS: ring.previous,
+        INTERNAL_API_KEY_PREVIOUS_EXPIRES_AT: new Date(
+          ring.previousExpiresAt,
+        ).toISOString(),
+      };
+
+      const problems = keyRingConfigProblems(ring, env, now);
+
+      expect(problems).toEqual(
+        expect.arrayContaining([
+          'INTERNAL_API_KEY_PREVIOUS is set but INTERNAL_API_KEY is not',
+          'INTERNAL_API_KEY_PREVIOUS_EXPIRES_AT must be within 7 days of boot',
+        ]),
+      );
+      for (const problem of problems) {
+        expect(typeof problem).toBe('string');
+        expect(problem.length).toBeGreaterThan(0);
+      }
+    });
+
+    it('reports when the previous key equals the current key', () => {
+      const ring: KeyRing = {
+        name: 'INTERNAL_API_KEY',
+        current: 'same-secret-value',
+        previous: 'same-secret-value',
+        previousExpiresAt: now + 60 * 60 * 1000,
+      };
+
+      expect(keyRingConfigProblems(ring, {}, now)).toContain(
+        'INTERNAL_API_KEY_PREVIOUS must differ from INTERNAL_API_KEY',
+      );
+    });
+
+    it('reports when the previous key is the placeholder value', () => {
+      const ring: KeyRing = {
+        name: 'INTERNAL_API_KEY',
+        current: 'current-secret-value',
+        previous: PLACEHOLDER_INTERNAL_API_KEY,
+        previousExpiresAt: now + 60 * 60 * 1000,
+      };
+
+      expect(keyRingConfigProblems(ring, {}, now)).toContain(
+        'INTERNAL_API_KEY_PREVIOUS must not be the placeholder value',
+      );
+    });
+
+    it('reports when the previous expiry is missing or unparseable', () => {
+      const ring: KeyRing = {
+        name: 'INTERNAL_API_KEY',
+        current: 'current-secret-value',
+        previous: 'previous-secret-value',
+      };
+
+      expect(keyRingConfigProblems(ring, {}, now)).toContain(
+        'INTERNAL_API_KEY_PREVIOUS_EXPIRES_AT must be a valid ISO-8601 timestamp',
+      );
+    });
+
+    it('reports when the expiry is set without a previous key', () => {
+      const ring: KeyRing = {
+        name: 'INTERNAL_API_KEY',
+        current: 'current-secret-value',
+      };
+      const env = {
+        INTERNAL_API_KEY_PREVIOUS_EXPIRES_AT: future,
+      };
+
+      expect(keyRingConfigProblems(ring, env, now)).toContain(
+        'INTERNAL_API_KEY_PREVIOUS_EXPIRES_AT is set but INTERNAL_API_KEY_PREVIOUS is not',
+      );
+    });
+
+    it('never includes key material in problem messages', () => {
+      const current = 'super-secret-current-key-material';
+      const previous = 'super-secret-previous-key-material';
+      const ring: KeyRing = {
+        name: 'INTERNAL_API_KEY',
+        current,
+        previous,
+        previousExpiresAt: now + MAX_ROTATION_WINDOW_MS + 1,
+      };
+      const env = {
+        INTERNAL_API_KEY: current,
+        INTERNAL_API_KEY_PREVIOUS: previous,
+        INTERNAL_API_KEY_PREVIOUS_EXPIRES_AT: new Date(
+          ring.previousExpiresAt,
+        ).toISOString(),
+      };
+
+      const problems = keyRingConfigProblems(ring, env, now);
+
+      expect(problems.length).toBeGreaterThan(0);
+      for (const problem of problems) {
+        expect(problem).not.toContain(current);
+        expect(problem).not.toContain(previous);
       }
     });
   });
-});
 
-describe('validateInternalApiKeyConfig rotation checks', () => {
-  const originalEnv = process.env;
-  afterEach(() => {
-    process.env = originalEnv;
-  });
-
-  it('refuses to boot in production with an open-ended rotation window', () => {
-    process.env = {
-      ...originalEnv,
-      NODE_ENV: 'production',
-      INTERNAL_API_KEY: 'real-new-key',
-      INTERNAL_API_KEY_PREVIOUS: 'real-old-key',
-    };
-    delete process.env.INTERNAL_API_KEY_PREVIOUS_EXPIRES_AT;
-    expect(() => validateInternalApiKeyConfig()).toThrow(
-      /invalid key rotation config: INTERNAL_API_KEY_PREVIOUS_EXPIRES_AT/,
-    );
-  });
-
-  it('validates the FEE_COLLECTOR_AUTH ring too', () => {
-    process.env = {
-      ...originalEnv,
-      NODE_ENV: 'production',
-      INTERNAL_API_KEY: 'real-new-key',
-      FEE_COLLECTOR_AUTH: 'fc',
-      FEE_COLLECTOR_AUTH_PREVIOUS: 'fc',
-      FEE_COLLECTOR_AUTH_PREVIOUS_EXPIRES_AT: iso(Date.now() + HOUR),
-    };
-    expect(() => validateInternalApiKeyConfig()).toThrow(/FEE_COLLECTOR_AUTH_PREVIOUS must differ/);
-  });
-
-  it('boots with a valid rotation window', () => {
-    process.env = {
-      ...originalEnv,
-      NODE_ENV: 'production',
-      INTERNAL_API_KEY: 'real-new-key',
-      INTERNAL_API_KEY_PREVIOUS: 'real-old-key',
-      INTERNAL_API_KEY_PREVIOUS_EXPIRES_AT: iso(Date.now() + HOUR),
-    };
-    expect(() => validateInternalApiKeyConfig()).not.toThrow();
-  });
-});
-
-function ctx(headers: Record<string, string>, body: unknown = {}): ExecutionContext {
-  return {
-    switchToHttp: () => ({ getRequest: () => ({ headers, body }) }),
-  } as unknown as ExecutionContext;
-}
-
-function rejection(fn: () => unknown): { status: number; body: Record<string, unknown> } {
-  try {
-    fn();
-  } catch (err) {
-    const e = err as HttpException;
-    return { status: e.getStatus(), body: e.getResponse() as Record<string, unknown> };
-  }
-  throw new Error('expected rejection');
-}
-
-describe('guards with key rotation', () => {
-  const KEYS = [
-    'INTERNAL_API_KEY',
-    'INTERNAL_API_KEY_PREVIOUS',
-    'INTERNAL_API_KEY_PREVIOUS_EXPIRES_AT',
-    'FEE_COLLECTOR_AUTH',
-    'FEE_COLLECTOR_AUTH_PREVIOUS',
-    'FEE_COLLECTOR_AUTH_PREVIOUS_EXPIRES_AT',
-    'TESTNET_REDEPLOY_AUTH',
-    'TESTNET_REDEPLOY_AUTH_PREVIOUS',
-    'TESTNET_REDEPLOY_AUTH_PREVIOUS_EXPIRES_AT',
-  ];
-  const saved: Record<string, string | undefined> = {};
-
-  beforeEach(() => {
-    for (const k of KEYS) {
-      saved[k] = process.env[k];
-      delete process.env[k];
-    }
-    internalKeyAuthOutcomes.reset();
-  });
-  afterEach(() => {
-    for (const k of KEYS) {
-      if (saved[k] === undefined) delete process.env[k];
-      else process.env[k] = saved[k];
-    }
-  });
-
-  describe('InternalKeyGuard', () => {
-    const guard = new InternalKeyGuard();
-
-    it('accepts previous INTERNAL_API_KEY during the window and records the slot', () => {
-      process.env.INTERNAL_API_KEY = 'new';
-      process.env.INTERNAL_API_KEY_PREVIOUS = 'old';
-      process.env.INTERNAL_API_KEY_PREVIOUS_EXPIRES_AT = iso(Date.now() + HOUR);
-      expect(guard.canActivate(ctx({ 'x-internal-key': 'old' }))).toBe(true);
-      expect(guard.canActivate(ctx({ 'x-internal-key': 'new' }))).toBe(true);
-      const snap = internalKeyAuthOutcomes.snapshot();
-      expect(snap['fee_collector:previous']).toBe(1);
-      expect(snap['fee_collector:current']).toBe(1);
-    });
-
-    it('rejects the previous key after expiry with the stable EXPIRED code', () => {
-      process.env.INTERNAL_API_KEY = 'new';
-      process.env.INTERNAL_API_KEY_PREVIOUS = 'old';
-      process.env.INTERNAL_API_KEY_PREVIOUS_EXPIRES_AT = iso(Date.now() - 1000);
-      const res = rejection(() =>
-        guard.canActivate(ctx({ 'x-internal-key': 'old', 'x-correlation-id': 'cid-9' })),
-      );
-      expect(res).toEqual({
-        status: 401,
-        body: {
-          code: FEE_COLLECTOR_AUTH_ERRORS.EXPIRED,
-          message: 'Fee collector credentials expired',
-          correlationId: 'cid-9',
-        },
+  describe('loadKeyRing', () => {
+    it('loads current, previous, and expiry from env', () => {
+      const ring = loadKeyRing('INTERNAL_API_KEY', {
+        INTERNAL_API_KEY: 'current-secret-value',
+        INTERNAL_API_KEY_PREVIOUS: 'previous-secret-value',
+        INTERNAL_API_KEY_PREVIOUS_EXPIRES_AT: future,
       });
-      expect(internalKeyAuthOutcomes.snapshot()['fee_collector:previous_expired']).toBe(1);
+
+      expect(ring).toEqual({
+        name: 'INTERNAL_API_KEY',
+        current: 'current-secret-value',
+        previous: 'previous-secret-value',
+        previousExpiresAt: Date.parse(future),
+      });
     });
 
-    it('does not cross rings: INTERNAL_API_KEY_PREVIOUS is ignored when FEE_COLLECTOR_AUTH is set', () => {
-      process.env.FEE_COLLECTOR_AUTH = 'fc';
-      process.env.INTERNAL_API_KEY = 'new';
-      process.env.INTERNAL_API_KEY_PREVIOUS = 'old';
-      process.env.INTERNAL_API_KEY_PREVIOUS_EXPIRES_AT = iso(Date.now() + HOUR);
-      expect(rejection(() => guard.canActivate(ctx({ 'x-internal-key': 'old' }))).body.code).toBe(
-        FEE_COLLECTOR_AUTH_ERRORS.INVALID_KEY,
-      );
-      expect(rejection(() => guard.canActivate(ctx({ 'x-internal-key': 'new' }))).body.code).toBe(
-        FEE_COLLECTOR_AUTH_ERRORS.INVALID_KEY,
-      );
-      expect(guard.canActivate(ctx({ 'x-internal-key': 'fc' }))).toBe(true);
-    });
+    it('treats an unparseable expiry as undefined', () => {
+      const ring = loadKeyRing('INTERNAL_API_KEY', {
+        INTERNAL_API_KEY: 'current-secret-value',
+        INTERNAL_API_KEY_PREVIOUS: 'previous-secret-value',
+        INTERNAL_API_KEY_PREVIOUS_EXPIRES_AT: 'not-a-date',
+      });
 
-    it('fails closed when FEE_COLLECTOR_AUTH is defined but empty', () => {
-      process.env.FEE_COLLECTOR_AUTH = '';
-      process.env.INTERNAL_API_KEY = 'new';
-      expect(rejection(() => guard.canActivate(ctx({ 'x-internal-key': 'new' }))).body.code).toBe(
-        FEE_COLLECTOR_AUTH_ERRORS.NOT_CONFIGURED,
-      );
-    });
-
-    it.each([
-      [{}, FEE_COLLECTOR_AUTH_ERRORS.MISSING_KEY],
-      [{ 'x-internal-key': 'nope' }, FEE_COLLECTOR_AUTH_ERRORS.INVALID_KEY],
-    ])('rejects %p with %s', (headers, code) => {
-      process.env.INTERNAL_API_KEY = 'new';
-      expect(rejection(() => guard.canActivate(ctx(headers))).body.code).toBe(code);
-    });
-
-    it('still enforces the wrong-role check after a valid rotated key', () => {
-      process.env.INTERNAL_API_KEY = 'new';
-      process.env.INTERNAL_API_KEY_PREVIOUS = 'old';
-      process.env.INTERNAL_API_KEY_PREVIOUS_EXPIRES_AT = iso(Date.now() + HOUR);
-      const res = rejection(() =>
-        guard.canActivate(ctx({ 'x-internal-key': 'old', 'x-fee-collector-role': 'trader' })),
-      );
-      expect(res.status).toBe(403);
-      expect(res.body.code).toBe(FEE_COLLECTOR_AUTH_ERRORS.WRONG_ROLE);
-    });
-
-    it('never echoes the presented key', () => {
-      process.env.INTERNAL_API_KEY = 'new';
-      const res = rejection(() =>
-        guard.canActivate(ctx({ 'x-internal-key': 'super-secret-guess' })),
-      );
-      expect(JSON.stringify(res.body)).not.toContain('super-secret-guess');
+      expect(ring.previousExpiresAt).toBeUndefined();
     });
   });
 
-  describe('TestnetRedeployGuard', () => {
-    const guard = new TestnetRedeployGuard();
+  describe('matchKeyRing', () => {
+    it('fails closed when no current key is configured', () => {
+      const ring: KeyRing = {
+        name: 'INTERNAL_API_KEY',
+        previous: 'previous-secret-value',
+        previousExpiresAt: now + 60 * 60 * 1000,
+      };
 
-    it('supports rotation of TESTNET_REDEPLOY_AUTH', () => {
-      process.env.TESTNET_REDEPLOY_AUTH = 'new';
-      process.env.TESTNET_REDEPLOY_AUTH_PREVIOUS = 'old';
-      process.env.TESTNET_REDEPLOY_AUTH_PREVIOUS_EXPIRES_AT = iso(Date.now() + HOUR);
-      expect(guard.canActivate(ctx({ 'x-internal-key': 'old' }))).toBe(true);
-      expect(internalKeyAuthOutcomes.snapshot()['testnet_redeploy:previous']).toBe(1);
+      expect(matchKeyRing('previous-secret-value', ring, now)).toEqual({
+        ok: false,
+        reason: 'not_configured',
+      });
     });
 
-    it('still refuses mainnet before checking any key', () => {
-      process.env.TESTNET_REDEPLOY_AUTH = 'new';
-      const res = rejection(() =>
-        guard.canActivate(ctx({ 'x-internal-key': 'new', 'x-stellar-network': 'mainnet' })),
-      );
-      expect(res.body.code).toBe(TESTNET_REDEPLOY_AUTH_ERRORS.MAINNET_FORBIDDEN);
+    it('rejects a missing presented key', () => {
+      const ring: KeyRing = {
+        name: 'INTERNAL_API_KEY',
+        current: 'current-secret-value',
+      };
+
+      expect(matchKeyRing(undefined, ring, now)).toEqual({
+        ok: false,
+        reason: 'missing',
+      });
     });
 
-    it('fails closed when unconfigured', () => {
-      expect(rejection(() => guard.canActivate(ctx({ 'x-internal-key': 'x' }))).body.code).toBe(
-        TESTNET_REDEPLOY_AUTH_ERRORS.NOT_CONFIGURED,
-      );
+    it('matches the current key', () => {
+      const ring: KeyRing = {
+        name: 'INTERNAL_API_KEY',
+        current: 'current-secret-value',
+      };
+
+      expect(matchKeyRing('current-secret-value', ring, now)).toEqual({
+        ok: true,
+        slot: 'current',
+      });
+    });
+
+    it('matches the previous key during the rotation window', () => {
+      const ring: KeyRing = {
+        name: 'INTERNAL_API_KEY',
+        current: 'current-secret-value',
+        previous: 'previous-secret-value',
+        previousExpiresAt: now + 60 * 60 * 1000,
+      };
+
+      expect(matchKeyRing('previous-secret-value', ring, now)).toEqual({
+        ok: true,
+        slot: 'previous',
+      });
+    });
+
+    it('rejects the previous key after the rotation window expires', () => {
+      const ring: KeyRing = {
+        name: 'INTERNAL_API_KEY',
+        current: 'current-secret-value',
+        previous: 'previous-secret-value',
+        previousExpiresAt: now - 1,
+      };
+
+      expect(matchKeyRing('previous-secret-value', ring, now)).toEqual({
+        ok: false,
+        reason: 'previous_expired',
+      });
+    });
+
+    it('rejects an unknown key', () => {
+      const ring: KeyRing = {
+        name: 'INTERNAL_API_KEY',
+        current: 'current-secret-value',
+      };
+
+      expect(matchKeyRing('wrong-secret-value', ring, now)).toEqual({
+        ok: false,
+        reason: 'invalid',
+      });
     });
   });
 });

@@ -30,4 +30,10 @@ describe('verifyWebhookSignature', () => {
       verifyWebhookSignature(body, `${valid.slice(0, 32)}!!!`, secret),
     ).toBe(false);
   });
+
+  it('returns false for invalid inputs (missing payload, signature, or secret)', () => {
+    expect(verifyWebhookSignature('', valid, secret)).toBe(false);
+    expect(verifyWebhookSignature(body, '', secret)).toBe(false);
+    expect(verifyWebhookSignature(body, valid, '')).toBe(false);
+  });
 });

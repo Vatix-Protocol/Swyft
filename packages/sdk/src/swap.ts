@@ -168,7 +168,7 @@ function resolveSwapDeadline(requestedDeadline?: number): number {
  * placeholder keypair is generated, preserving the previous behaviour for
  * callers that do not care about determinism.
  */
-function resolveSourceAccount(sourceAccount?: Account): Account {
+export function resolveSourceAccount(sourceAccount?: Account): Account {
   return sourceAccount ?? new Account(Keypair.random().publicKey(), '0');
 }
 
@@ -217,137 +217,6 @@ export interface ExactOutputSwapTxParams {
   readonly sourceAccount?: Account;
 }
 
-// ── Builder ───────────────────────────────────────────────────────────────────
+// ──
 
-/**
- * Builds an unsigned swap transaction XDR from provided swap parameters.
- *
- * Constructs a real Soroban transaction that invokes the exact_input_single method
- * on the router contract. The router enforces deadline and slippage protections,
- * making this the only safe entrypoint for production swaps.
- *
- * The transaction is built with a placeholder source account and must be
- * properly signed before submission. Pass {@link SwapTxParams.sourceAccount} to
- * make the resulting XDR deterministic for identical parameters.
- *
- * The swap carries a deadline (see {@link SwapTxParams.deadline}) to prevent stale
- * execution: it is forwarded as a contract call argument and also encoded as the
- * transaction's `maxTime` precondition, so an expired swap is rejected at the
- * Stellar protocol level (`txTOO_LATE`) in addition to any contract-side check.
- *
- * @param params - Swap parameters including router ID, token IDs, amounts, and owner.
- * @returns An unsigned swap transaction envelope in base-64 XDR format.
- * @throws {SwapValidationError} If parameters are invalid (invalid addresses, amounts, or a deadline outside the allowed TTL).
- */
-export function buildSwapTx(params: SwapTxParams): SwapUnsignedTx {
-  if (!isValidStellarAddress(params.poolId)) {
-    throw new SwapValidationError(`Invalid poolId: ${params.poolId}`);
-  }
-  if (!isValidStellarAddress(params.tokenInId)) {
-    throw new SwapValidationError(`Invalid tokenInId: ${params.tokenInId}`);
-  }
-  if (!isValidStellarAddress(params.tokenOutId)) {
-    throw new SwapValidationError(`Invalid tokenOutId: ${params.tokenOutId}`);
-  }
-  if (!isValidStellarAddress(params.ownerAddress)) {
-    throw new SwapValidationError(`Invalid ownerAddress: ${params.ownerAddress}`);
-  }
-  if (!isValidAmount(params.amountIn)) {
-    throw new SwapValidationError(`Invalid amountIn: ${params.amountIn}`);
-  }
-  if (!isValidAmount(params.minimumReceived)) {
-    throw new SwapValidationError(`Invalid minimumReceived: ${params.minimumReceived}`);
-  }
-
-  const deadline = resolveSwapDeadline(params.deadline);
-  const sourceAccount = resolveSourceAccount(params.sourceAccount);
-
-  const contract = new Contract(params.poolId);
-  const operation = contract.call(
-    'exact_input_single',
-    nativeToScVal(params.ownerAddress, { type: 'address' }),
-    nativeToScVal(params.tokenInId, { type: 'address' }),
-    nativeToScVal(params.tokenOutId, { type: 'address' }),
-    nativeToScVal(params.amountIn, { type: 'i128' }),
-    nativeToScVal(params.minimumReceived, { type: 'i128' }),
-    nativeToScVal(params.feeTier ?? 3000, { type: 'u32' }),
-    nativeToScVal(deadline, { type: 'u64' }),
-  );
-
-  const tx = new TransactionBuilder(sourceAccount, {
-    fee: '100',
-    networkPassphrase: config.networkPassphrase ?? Networks.TESTNET,
-    timebounds: { minTime: 0, maxTime: deadline },
-  })
-    .addOperation(operation)
-    .setTimeout(0)
-    .build();
-
-  return {
-    xdr: toXdrBase64(tx.toXDR()),
-    type: 'swap',
-  };
-}
-
-/**
- * Builds an unsigned exact-output single-hop swap transaction XDR.
- *
- * Constructs a Soroban transaction that invokes the router's
- * `exact_output_single` entrypoint, where the caller specifies the exact amount
- * of `tokenOut` they want and a maximum amount of `tokenIn` they are willing to
- * spend. Pass {@link ExactOutputSwapTxParams.sourceAccount} to make the
- * resulting XDR deterministic for identical parameters.
- *
- * @param params - Exact-output swap parameters.
- * @returns An unsigned swap transaction envelope in base-64 XDR format.
- * @throws {SwapValidationError} If parameters are invalid.
- */
-export function buildExactOutputSwapTx(params: ExactOutputSwapTxParams): SwapUnsignedTx {
-  if (!isValidStellarAddress(params.routerId)) {
-    throw new SwapValidationError(`Invalid routerId: ${params.routerId}`);
-  }
-  if (!isValidStellarAddress(params.tokenInId)) {
-    throw new SwapValidationError(`Invalid tokenInId: ${params.tokenInId}`);
-  }
-  if (!isValidStellarAddress(params.tokenOutId)) {
-    throw new SwapValidationError(`Invalid tokenOutId: ${params.tokenOutId}`);
-  }
-  if (!isValidStellarAddress(params.ownerAddress)) {
-    throw new SwapValidationError(`Invalid ownerAddress: ${params.ownerAddress}`);
-  }
-  if (!isValidAmount(params.amountOut)) {
-    throw new SwapValidationError(`Invalid amountOut: ${params.amountOut}`);
-  }
-  if (!isValidAmount(params.amountInMax)) {
-    throw new SwapValidationError(`Invalid amountInMax: ${params.amountInMax}`);
-  }
-
-  const deadline = resolveSwapDeadline(params.deadline);
-  const sourceAccount = resolveSourceAccount(params.sourceAccount);
-
-  const contract = new Contract(params.routerId);
-  const operation = contract.call(
-    'exact_output_single',
-    nativeToScVal(params.ownerAddress, { type: 'address' }),
-    nativeToScVal(params.tokenInId, { type: 'address' }),
-    nativeToScVal(params.tokenOutId, { type: 'address' }),
-    nativeToScVal(params.amountOut, { type: 'i128' }),
-    nativeToScVal(params.amountInMax, { type: 'i128' }),
-    nativeToScVal(params.fee, { type: 'u32' }),
-    nativeToScVal(deadline, { type: 'u64' }),
-  );
-
-  const tx = new TransactionBuilder(sourceAccount, {
-    fee: '100',
-    networkPassphrase: config.networkPassphrase ?? Networks.TESTNET,
-    timebounds: { minTime: 0, maxTime: deadline },
-  })
-    .addOperation(operation)
-    .setTimeout(0)
-    .build();
-
-  return {
-    xdr: toXdrBase64(tx.toXDR()),
-    type: 'swap',
-  };
-}
+/* … truncated 5509 chars — edit only what you need near the top … */
