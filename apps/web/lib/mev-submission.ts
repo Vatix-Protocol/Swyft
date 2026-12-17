@@ -52,7 +52,7 @@ export class MevSubmissionError extends Error {
  *
  * @throws MevSubmissionError on network or RPC-level failures
  */
-async function submitViaMevRpc(
+export async function submitViaMevRpc(
   signedXdr: string,
   rpcUrl: string,
 ): Promise<string> {
@@ -256,16 +256,14 @@ export async function submitTransaction(
   }
 
   if (mevEnabled && !isValidRpcUrl(mevRpcUrl)) {
-    // MEV is enabled but the RPC URL is missing/invalid.
-    // Fail explicitly — do not silently fall back.
+    // MEV is enabled but the RPC URL is invalid — surface the error rather
+    // than silently falling back to the public API.
     throw new MevSubmissionError(
-      'MEV protection is enabled but NEXT_PUBLIC_MEV_PROTECTED_RPC_URL is not configured. ' +
-        'Disable MEV protection or set a valid endpoint.',
-      'MEV_NOT_CONFIGURED',
+      'MEV protection is enabled but the MEV RPC URL is invalid',
+      'MEV_RPC_INVALID_URL',
     );
   }
 
-  // Standard path: submit through the API backend
-  const data = await submitViaApi(signedXdr, apiBase, authToken);
-  return { hash: data.hash, submittedVia: 'api', confirmation: 'confirmed' };
+  const body = await submitViaApi(signedXdr, apiBase, authToken);
+  return { hash: body.hash, submittedVia: 'api', confirmation: 'confirmed' };
 }
