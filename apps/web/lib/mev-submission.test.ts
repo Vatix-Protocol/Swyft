@@ -1,4 +1,4 @@
-import { submitViaMevRpc } from "./mev-submission";
+import { submitViaApi, submitViaMevRpc } from "./mev-submission";
 
 describe("submitViaMevRpc", () => {
   const originalFetch = global.fetch;
@@ -56,5 +56,50 @@ describe("submitViaMevRpc", () => {
     await expect(submitViaMevRpc(signedXdr, rpcUrl)).rejects.toThrow(
       "Invalid transaction"
     );
+  });
+});
+
+describe("submitViaApi", () => {
+  const originalFetch = global.fetch;
+
+  afterEach(() => {
+    global.fetch = originalFetch;
+    jest.restoreAllMocks();
+  });
+
+  it("submits the signed XDR through the standard Swyft API backend", async () => {
+    const signedXdr = "AAAAAgAAAABsignedXdr==";
+    const apiResponse = { hash: "abc123", status: "PENDING" };
+
+    const fetchMock = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => apiResponse,
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    const result = await submitViaApi(signedXdr);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [calledUrl, calledInit] = fetchMock.mock.calls[0];
+    expect(calledUrl).toContain("/api/mev/submit");
+    expect(calledInit.method).toBe("POST");
+
+    const body = JSON.parse(calledInit.body);
+    expect(body).toEqual({ signedXdr });
+
+    expect(result).toEqual(apiResponse);
+  });
+
+  it("throws when the API backend returns an error", async () => {
+    const signedXdr = "AAAAAgAAAABsignedXdr==";
+
+    const fetchMock = jest.fn().mockResolvedValue({
+      ok: false,
+      status: 500,
+      json: async () => ({ error: "Submission failed" }),
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    await expect(submitViaApi(signedXdr)).rejects.toThrow();
   });
 });

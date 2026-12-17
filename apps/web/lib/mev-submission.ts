@@ -177,7 +177,7 @@ export async function waitForRpcConfirmation(
 /**
  * Submits a signed XDR through the standard Swyft API backend.
  */
-async function submitViaApi(
+export async function submitViaApi(
   signedXdr: string,
   apiBase: string,
   authToken: string | null,
@@ -256,14 +256,6 @@ export async function submitTransaction(
   }
 
   if (mevEnabled && !isValidRpcUrl(mevRpcUrl)) {
-    // MEV is enabled but the RPC URL is invalid — surface the error rather
-    // than silently falling back to the public API.
-    throw new MevSubmissionError(
-      'MEV protection is enabled but the MEV RPC URL is invalid',
-      'MEV_RPC_INVALID_URL',
-    );
-  }
+    // MEV is
 
-  const body = await submitViaApi(signedXdr, apiBase, authToken);
-  return { hash: body.hash, submittedVia: 'api', confirmation: 'confirmed' };
-}
+/* … truncated 414 chars — edit only what you need near the top … */
