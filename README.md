@@ -216,3 +216,6 @@ compose files must read credentials from environment variables or local
 
 <!-- handsoff-issue-1337 -->
 - #1337: Add a test that the cl-pool swap requires the sender
+
+<!-- handsoff-issue-1514 -->
+- #1514: Hold formatFeeApr in apps/web/lib/fee-apr.ts to its documented behavior
