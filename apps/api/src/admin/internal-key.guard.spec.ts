@@ -1,4 +1,27 @@
-import { validateInternalApiKeyConfig } from './internal-key.guard';
+import { correlationId, safeEqual, validateInternalApiKeyConfig } from './internal-key.guard';
+
+describe('safeEqual', () => {
+  it('returns true for equal inputs', () => {
+    expect(safeEqual('secret-key', 'secret-key')).toBe(true);
+  });
+
+  it('returns false for differing inputs of the same length', () => {
+    expect(safeEqual('secret-key', 'secret-kez')).toBe(false);
+  });
+
+  it('returns false without throwing on length mismatch', () => {
+    expect(() => safeEqual('short', 'a-much-longer-value')).not.toThrow();
+    expect(safeEqual('short', 'a-much-longer-value')).toBe(false);
+  });
+});
+
+describe('correlationId', () => {
+  it('atomically claims a nonce and returns false when already used', () => {
+    const nonce = `nonce-${Date.now()}-${Math.random()}`;
+    expect(correlationId(nonce)).toBe(true);
+    expect(correlationId(nonce)).toBe(false);
+  });
+});
 
 describe('validateInternalApiKeyConfig', () => {
   const originalEnv = process.env;

@@ -1,6 +1,8 @@
+import { ExecutionContext, ForbiddenException } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 import { Test, TestingModule } from '@nestjs/testing';
 
-import { ApiKeyGuard } from './api-key.guard';
+import { ApiKeyGuard, FeeCollectorAuth } from './api-key.guard';
 import { AuthModule } from './auth.module';
 import { PrismaModule } from '../prisma/prisma.module';
 import { PoolsModule } from '../pools/pools.module';
@@ -116,5 +118,42 @@ describe('ApiKeyGuard module wiring (issue #1226)', () => {
 
     expect(guard).toBeInstanceOf(ApiKeyGuard);
     expect(price.get(ApiKeyGuard)).toBe(guard);
+  });
+});
+
+describe('FeeCollectorAuth (issue #1476)', () => {
+  function contextWithUser(user: unknown): ExecutionContext {
+    return {
+      switchToHttp: () => ({
+        getRequest: () => ({ user }),
+      }),
+      getHandler: () => undefined,
+      getClass: () => undefined,
+    } as unknown as ExecutionContext;
+  }
+
+  function createGuard(): FeeCollectorAuth {
+    return new FeeCollectorAuth(new Reflector());
+  }
+
+  it('denies by default when the key lacks the fee-collector role', () => {
+    const guard = createGuard();
+    const context = contextWithUser({ roles: ['other-role'] });
+
+    expect(() => guard.canActivate(context)).toThrow(ForbiddenException);
+  });
+
+  it('denies when no authenticated user is present', () => {
+    const guard = createGuard();
+    const context = contextWithUser(undefined);
+
+    expect(() => guard.canActivate(context)).toThrow(ForbiddenException);
+  });
+
+  it('allows when the key carries the fee-collector role', () => {
+    const guard = createGuard();
+    const context = contextWithUser({ roles: ['fee-collector'] });
+
+    expect(guard.canActivate(context)).toBe(true);
   });
 });
