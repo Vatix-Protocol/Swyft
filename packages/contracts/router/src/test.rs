@@ -253,84 +253,34 @@ fn reverts_on_unauthorized_set_pool_rate() {
     let (env, router_id, token_a, token_b, _) = setup();
     let client = RouterClient::new(&env, &router_id);
 
-    // No auth is mocked, so the admin-gated call must be rejected.
+    // No auth is mocked, so the admin-gated call must panic.
     client.set_pool_rate(&token_a, &token_b, &2);
 }
 
-// ── Integration: swap → fee collect ──────────────────────────────────────────
-//
-// These tests spin up both the Router and FeeCollector contracts inside a
-// single Soroban test environment and assert end-to-end balance invariants.
-//
-// How to run:
-//   cd packages/contracts
-//   cargo test --package swyft-router integration
-//
-// The tests are self-contained (no external network) and are safe to run in
-// CI alongside the unit tests above.
+/// Full swap → deposit fees → collect fees path:
+/// 1. Swap succeeds and returns expected output.
+/// 2. deposit_protocol_fees records the fee balance.
+/// 3. collect_protocol_fees drains it and returns the exact amount.
+/// 4. get_accumulated_fees is zero after collection.
+#[test]
+fn swap_then_fee_collect_full_path() {
+    let (env, router_id, token_a, token_b, _) = setup();
+    let client = RouterClient::new(&env, &router_id);
+    client.set_pool_rate(&token_a, &token_b, &2);
 
-mod integration {
-    use super::*;
-    use swyft_fee_collector::{FeeCollector, FeeCollectorClient};
+    // 1. Swap succeeds and returns expected output.
+    let amount_out = client.exact_input_single(&token_a, &token_b, &10, &1, &DEADLINE);
+    assert_eq!(amount_out, 20);
 
-    const INTEG_NOW: u64 = 2_000;
-    const INTEG_DEADLINE: u64 = 2_100;
+    // 2. deposit_protocol_fees records the fee balance.
+    let fee_amount: i128 = 5;
+    client.deposit_protocol_fees(&token_b, &fee_amount);
+    assert_eq!(client.get_accumulated_fees(&token_b), fee_amount);
 
-    struct IntegHarness {
-        env: Env,
-        router: RouterClient<'static>,
-        fee_collector: FeeCollectorClient<'static>,
-        admin: Address,
-        token_a: Address,
-        token_b: Address,
-    }
+    // 3. collect_protocol_fees drains it and returns the exact amount.
+    let collected = client.collect_protocol_fees(&token_b);
+    assert_eq!(collected, fee_amount);
 
-    /// Shared harness: registers Router + FeeCollector, enables the fee switch,
-    /// and seeds a pool rate of 3 for (token_a → token_b).
-    fn setup_integration() -> IntegHarness {
-        let env = Env::default();
-        env.mock_all_auths();
-        env.ledger().with_mut(|l| l.timestamp = INTEG_NOW);
-
-        let router_id = env.register_contract(None, Router);
-        let fee_collector_id = env.register_contract(None, FeeCollector);
-
-        let router = RouterClient::new(&env, &router_id);
-        let fee_collector = FeeCollectorClient::new(&env, &fee_collector_id);
-
-        let admin = Address::generate(&env);
-        let token_a = Address::generate(&env);
-        let token_b = Address::generate(&env);
-
-        fee_collector.initialize(&admin);
-        fee_collector.set_fee_enabled(&true);
-        router.set_pool_rate(&token_a, &token_b, &3);
-
-        IntegHarness {
-            env,
-            router,
-            fee_collector,
-            admin,
-            token_a,
-            token_b,
-        }
-    }
-
-    #[test]
-    fn swap_then_collect_preserves_balances() {
-        let h = setup_integration();
-
-        let amount_out = h
-            .router
-            .exact_input_single(&h.token_a, &h.token_b, &10, &1, &INTEG_DEADLINE);
-        assert_eq!(amount_out, 30);
-
-        // Router holds no residual balance after the swap.
-        assert_eq!(h.router.get_router_balance(&h.token_a), 0);
-        assert_eq!(h.router.get_router_balance(&h.token_b), 0);
-
-        // Fee collector can be queried without panicking.
-        let _ = h.fee_collector.get_fee_enabled();
-        let _ = h.admin;
-    }
+    // 4. get_accumulated_fees is zero after collection.
+    assert_eq!(client.get_accumulated_fees(&token_b), 0);
 }
