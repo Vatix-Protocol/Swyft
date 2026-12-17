@@ -130,6 +130,38 @@ fn revoked_pool_cannot_deposit() {
 }
 
 #[test]
+fn set_authorized_pool_toggles_registry() {
+    let (env, _contract_id, client) = setup();
+    let pool = Address::generate(&env);
+
+    assert!(!client.is_authorized_pool(&pool));
+
+    client.set_authorized_pool(&pool, &true);
+    assert!(client.is_authorized_pool(&pool));
+
+    client.set_authorized_pool(&pool, &false);
+    assert!(!client.is_authorized_pool(&pool));
+}
+
+#[test]
+#[should_panic]
+fn set_authorized_pool_requires_admin_auth() {
+    let env = Env::default();
+    let admin = Address::generate(&env);
+    let contract_id = env.register_contract(None, FeeCollector);
+    let client = FeeCollectorClient::new(&env, &contract_id);
+
+    env.mock_all_auths();
+    client.initialize(&admin);
+
+    // Stop mocking auths so the admin requirement is actually enforced.
+    env.set_auths(&[]);
+
+    let pool = Address::generate(&env);
+    client.set_authorized_pool(&pool, &true);
+}
+
+#[test]
 #[should_panic(expected = "no protocol fees to collect")]
 fn collect_with_zero_balance_panics() {
     let (env, _contract_id, client) = setup();
