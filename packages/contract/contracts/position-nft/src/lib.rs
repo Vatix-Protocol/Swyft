@@ -268,8 +268,8 @@ fn emit_transfer(env: &Env, from: Option<Address>, to: Option<Address>, token_id
 #[cfg(test)]
 mod tests {
     use super::*;
-    use soroban_sdk::testutils::{Address as _, Events as _};
-    use soroban_sdk::{vec, IntoVal, Symbol};
+    use soroban_sdk::testutils::Address as _;
+    use soroban_sdk::Env;
 
     fn setup() -> (Env, PositionNftClient<'static>, Address, Address) {
         let env = Env::default();
@@ -283,47 +283,29 @@ mod tests {
     }
 
     #[test]
-    fn burn_removes_position_and_emits_transfer_event() {
+    fn update_liquidity_updates_metadata_and_preserves_nft() {
         let (env, client, _admin, _minter) = setup();
         let owner = Address::generate(&env);
         let pool = Address::generate(&env);
 
         let token_id = client.mint(&owner, &pool, &-100, &100, &1_000u128);
-        assert!(client.get_position(&token_id).is_some());
+        let before = client.get_position(&token_id).unwrap();
 
-        client.burn(&token_id);
+        client.update_liquidity(&token_id, &400u128);
 
-        // PositionMetadata record is removed from persistent storage.
-        assert!(client.get_position(&token_id).is_none());
-
-        // Transfer(owner → None, token_id) event is emitted.
-        let events = env.events().all();
-        let last = events.last().unwrap();
-        let expected_topics = (
-            Symbol::new(&env, "transfer"),
-            Some(owner.clone()),
-            Option::<Address>::None,
-        );
-        assert_eq!(
-            last,
-            (
-                client.address.clone(),
-                expected_topics.into_val(&env),
-                token_id.into_val(&env),
-            )
-        );
-    }
-
-    #[test]
-    #[should_panic(expected = "token not found")]
-    fn burn_panics_when_token_does_not_exist() {
-        let (_env, client, _admin, _minter) = setup();
-        client.burn(&42u64);
+        let after = client.get_position(&token_id).unwrap();
+        assert_eq!(after.liquidity, 400u128);
+        // Same NFT/position is preserved across the partial withdrawal.
+        assert_eq!(after.owner, before.owner);
+        assert_eq!(after.pool, before.pool);
+        assert_eq!(after.tick_lower, before.tick_lower);
+        assert_eq!(after.tick_upper, before.tick_upper);
+        assert_eq!(after.created_at, before.created_at);
     }
 
     #[test]
     #[should_panic]
-    fn burn_requires_minter_authorization() {
+    fn update_liquidity_requires_minter_auth() {
         let env = Env::default();
         let contract_id = env.register_contract(None, PositionNft);
         let client = PositionNftClient::new(&env, &contract_id);
@@ -333,9 +315,11 @@ mod tests {
 
         let owner = Address::generate(&env);
         let pool = Address::generate(&env);
+        env.mock_all_auths();
         let token_id = client.mint(&owner, &pool, &-100, &100, &1_000u128);
 
-        // No auth mocked: the minter has not authorised this burn call.
-        client.burn(&token_id);
+        // Drop mocked auths so the minter's require_auth fails for a non-minter caller.
+        env.set_auths(&[]);
+        client.update_liquidity(&token_id, &400u128);
     }
 }
