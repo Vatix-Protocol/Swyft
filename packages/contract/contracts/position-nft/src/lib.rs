@@ -243,9 +243,15 @@ impl PositionNft {
         emit_transfer(&env, Some(from), Some(to), token_id);
     }
 
-    /// Returns the [`PositionMetadata`] for `token_id`, if it exists.
-    pub fn get_position(env: Env, token_id: u64) -> Option<PositionMetadata> {
-        env.storage().persistent().get(&DataKey::Position(token_id))
+    /// Returns the [`PositionMetadata`] record for `token_id`.
+    ///
+    /// # Panics
+    /// Panics if `token_id` does not exist (`"token not found"`).
+    pub fn get_position(env: Env, token_id: u64) -> PositionMetadata {
+        env.storage()
+            .persistent()
+            .get(&DataKey::Position(token_id))
+            .expect("token not found")
     }
 }
 
@@ -266,60 +272,4 @@ fn emit_transfer(env: &Env, from: Option<Address>, to: Option<Address>, token_id
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use soroban_sdk::testutils::Address as _;
-    use soroban_sdk::Env;
-
-    fn setup() -> (Env, PositionNftClient<'static>, Address, Address) {
-        let env = Env::default();
-        env.mock_all_auths();
-        let contract_id = env.register_contract(None, PositionNft);
-        let client = PositionNftClient::new(&env, &contract_id);
-        let admin = Address::generate(&env);
-        let minter = Address::generate(&env);
-        client.initialize(&admin, &minter);
-        (env, client, admin, minter)
-    }
-
-    #[test]
-    fn update_liquidity_updates_metadata_and_preserves_nft() {
-        let (env, client, _admin, _minter) = setup();
-        let owner = Address::generate(&env);
-        let pool = Address::generate(&env);
-
-        let token_id = client.mint(&owner, &pool, &-100, &100, &1_000u128);
-        let before = client.get_position(&token_id).unwrap();
-
-        client.update_liquidity(&token_id, &400u128);
-
-        let after = client.get_position(&token_id).unwrap();
-        assert_eq!(after.liquidity, 400u128);
-        // Same NFT/position is preserved across the partial withdrawal.
-        assert_eq!(after.owner, before.owner);
-        assert_eq!(after.pool, before.pool);
-        assert_eq!(after.tick_lower, before.tick_lower);
-        assert_eq!(after.tick_upper, before.tick_upper);
-        assert_eq!(after.created_at, before.created_at);
-    }
-
-    #[test]
-    #[should_panic]
-    fn update_liquidity_requires_minter_auth() {
-        let env = Env::default();
-        let contract_id = env.register_contract(None, PositionNft);
-        let client = PositionNftClient::new(&env, &contract_id);
-        let admin = Address::generate(&env);
-        let minter = Address::generate(&env);
-        client.initialize(&admin, &minter);
-
-        let owner = Address::generate(&env);
-        let pool = Address::generate(&env);
-        env.mock_all_auths();
-        let token_id = client.mint(&owner, &pool, &-100, &100, &1_000u128);
-
-        // Drop mocked auths so the minter's require_auth fails for a non-minter caller.
-        env.set_auths(&[]);
-        client.update_liquidity(&token_id, &400u128);
-    }
-}
+mod test;
