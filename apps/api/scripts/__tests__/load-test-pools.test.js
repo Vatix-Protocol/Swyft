@@ -23,6 +23,35 @@ test('allows a non-production testnet target', () => {
   assert.equal(resolveConfig(validEnv).network, 'testnet');
 });
 
+test('resolveConfig denies writes by default without explicit opt-in', () => {
+  const config = resolveConfig(validEnv);
+  assert.equal(
+    config.allowWrites,
+    false,
+    'writes must be denied by default when opt-in is not set',
+  );
+});
+
+test('resolveConfig allows writes only with explicit opt-in on a non-mainnet network', () => {
+  const config = resolveConfig({ ...validEnv, SWYFT_LOADTEST_ALLOW_WRITES: 'true' });
+  assert.equal(config.allowWrites, true);
+  assert.notEqual(config.network, 'mainnet');
+});
+
+test('resolveConfig rejects writes on mainnet even when opt-in is set', () => {
+  assert.throws(
+    () =>
+      resolveConfig({
+        ...validEnv,
+        SWYFT_NETWORK: 'mainnet',
+        SWYFT_LOADTEST_ALLOW_WRITES: 'true',
+      }),
+    (error) =>
+      error instanceof LoadTestError &&
+      error.code === ERROR_CODES.MAINNET_BLOCKED,
+  );
+});
+
 test('rejects mainnet even when writes are disabled', () => {
   assert.throws(
     () =>
