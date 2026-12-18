@@ -112,6 +112,28 @@ fn collect_protocol_fees_with_zero_balance_returns_without_transfer() {
 }
 
 #[test]
+fn get_balance_returns_accumulated_uncollected_balance() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let contract_id = env.register_contract(None, FeeCollector);
+    let client = FeeCollectorClient::new(&env, &contract_id);
+    let admin = Address::generate(&env);
+    let treasury = Address::generate(&env);
+
+    client.initialize(&admin, &treasury);
+    assert_eq!(client.get_balance(), 0);
+
+    client.set_balance(&1000);
+    assert_eq!(client.get_balance(), 1000);
+
+    client.set_balance(&2500);
+    assert_eq!(client.get_balance(), 2500);
+
+    client.collect_protocol_fees();
+    assert_eq!(client.get_balance(), 0);
+}
+
+#[test]
 fn set_authorized_pool_authorizes_and_revokes_pool() {
     let env = Env::default();
     env.mock_all_auths();
