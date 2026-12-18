@@ -228,3 +228,6 @@ compose files must read credentials from environment variables or local
 
 <!-- handsoff-issue-1551 -->
 - #1551: Hold cross_tick in packages/contract/contracts/cl-pool/src/lib.rs to its documented behavior
+
+<!-- handsoff-issue-1552 -->
+- #1552: Hold accumulate_segment_fee in packages/contract/contracts/cl-pool/src/lib.rs to its documented behavior
