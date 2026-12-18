@@ -211,11 +211,38 @@ fn test_set_oracle_requires_admin_auth() {
 }
 
 #[test]
-fn test_set_oracle_succeeds_for_distinct_authorized_oracle() {
+fn test_set_oracle_records_oracle_address() {
     let (env, cl_pool_id, _admin, _token_0, _token_1) = setup_unwired();
     let client = ClPoolClient::new(&env, &cl_pool_id);
     let oracle_id = env.register(OracleAdapter, ());
 
     client.set_oracle(&oracle_id);
-    assert_eq!(client.get_oracle(), oracle_id);
+
+    assert_eq!(
+        client.get_oracle(),
+        oracle_id,
+        "set_oracle must record the oracle-adapter address the pool writes observations to"
+    );
+}
+
+#[test]
+fn test_set_oracle_rejects_repointing() {
+    let (env, cl_pool_id, _admin, _token_0, _token_1) = setup_unwired();
+    let client = ClPoolClient::new(&env, &cl_pool_id);
+    let first_oracle = env.register(OracleAdapter, ());
+    let second_oracle = env.register(OracleAdapter, ());
+
+    client.set_oracle(&first_oracle);
+
+    // Re-pointing would let an attacker redirect the pool's observation
+    // writes, so a second set_oracle must be rejected.
+    assert!(
+        client.try_set_oracle(&second_oracle).is_err(),
+        "set_oracle must reject re-pointing once an oracle is wired"
+    );
+    assert_eq!(
+        client.get_oracle(),
+        first_oracle,
+        "a rejected re-point must leave the original oracle in place"
+    );
 }
