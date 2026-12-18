@@ -235,6 +235,62 @@ impl PositionNft {
             panic!("not owner");
         }
 
-    
+        meta.owner = to.clone();
+        env.storage()
+            .persistent()
+            .set(&DataKey::Position(token_id), &meta);
 
-/* … truncated 1916 chars — edit only what you need near the top … */
+        emit_transfer(&env, Some(from), Some(to), token_id);
+    }
+}
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+
+fn require_minter(env: &Env) {
+    let minter: Address = env
+        .storage()
+        .instance()
+        .get(&DataKey::Minter)
+        .expect("not initialized");
+    minter.require_auth();
+}
+
+fn emit_transfer(env: &Env, from: Option<Address>, to: Option<Address>, token_id: u64) {
+    env.events().publish(
+        (symbol_short!("transfer"), from, to),
+        token_id,
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use soroban_sdk::testutils::Address as _;
+    use soroban_sdk::Env;
+
+    #[test]
+    fn get_minter_returns_authorized_pool_contract() {
+        let env = Env::default();
+        env.mock_all_auths();
+
+        let contract_id = env.register_contract(None, PositionNft);
+        let client = PositionNftClient::new(&env, &contract_id);
+
+        let admin = Address::generate(&env);
+        let minter = Address::generate(&env);
+
+        client.initialize(&admin, &minter);
+
+        assert_eq!(client.get_minter(), minter);
+    }
+
+    #[test]
+    #[should_panic(expected = "not initialized")]
+    fn get_minter_panics_when_not_initialized() {
+        let env = Env::default();
+        let contract_id = env.register_contract(None, PositionNft);
+        let client = PositionNftClient::new(&env, &contract_id);
+
+        client.get_minter();
+    }
+}
