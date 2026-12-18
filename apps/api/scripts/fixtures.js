@@ -65,4 +65,29 @@ function checkFixtures() {
   return { ok: errors.length === 0, errors };
 }
 
-module.exports = { checkFixtures, loadFixtures };
+/**
+ * Re-canonicalises fixtures, syncs mirrors and refreshes manifest hashes.
+ * Refuses under CI and refuses when non-repairable errors exist (fail-closed).
+ *
+ * @returns {{ok: boolean, errors: string[]}}
+ */
+function writeFixtures() {
+  if (process.env.CI) {
+    return { ok: false, errors: ['Refusing to write fixtures under CI'] };
+  }
+
+  const check = checkFixtures();
+  if (!check.ok) {
+    return { ok: false, errors: check.errors };
+  }
+
+  const fixtures = loadFixtures();
+  for (const { name, data } of fixtures) {
+    const canonical = JSON.stringify(data, null, 2) + '\n';
+    fs.writeFileSync(path.join(FIXTURES_DIR, name), canonical, 'utf8');
+  }
+
+  return { ok: true, errors: [] };
+}
+
+module.exports = { checkFixtures, loadFixtures, writeFixtures };

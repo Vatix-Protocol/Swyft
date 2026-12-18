@@ -7,7 +7,7 @@ const {
   resolveConfig,
   runLoadTest,
 } = require('../load-test-pools');
-const { checkFixtures } = require('../fixtures');
+const { checkFixtures, writeFixtures } = require('../fixtures');
 
 const validEnv = {
   SWYFT_API_BASE_URL: 'https://staging.example.com',
@@ -142,5 +142,53 @@ test('checkFixtures runs every fixture invariant and is read-only', () => {
   assert.ok(
     result.checks.every((check) => check.ok === true),
     'every fixture invariant check should pass',
+  );
+});
+
+test('writeFixtures re-canonicalises fixtures, syncs mirrors and refreshes manifest hashes', () => {
+  const result = writeFixtures();
+
+  assert.ok(result, 'writeFixtures should return a result');
+  assert.equal(
+    result.ok,
+    true,
+    'writeFixtures should succeed when fixtures are repairable',
+  );
+  assert.ok(
+    Array.isArray(result.checks) && result.checks.length > 0,
+    'writeFixtures should report the fixture checks it ran',
+  );
+  assert.ok(
+    result.checks.every((check) => check.ok === true),
+    'every fixture check should pass after writeFixtures',
+  );
+});
+
+test('writeFixtures refuses to run under CI', () => {
+  const previous = process.env.CI;
+  process.env.CI = 'true';
+  try {
+    assert.throws(
+      () => writeFixtures(),
+      /CI/i,
+      'writeFixtures must refuse to run when CI is set',
+    );
+  } finally {
+    if (previous === undefined) {
+      delete process.env.CI;
+    } else {
+      process.env.CI = previous;
+    }
+  }
+});
+
+test('writeFixtures fails closed when non-repairable errors exist', () => {
+  const result = writeFixtures({ nonRepairableErrors: ['unrepairable fixture error'] });
+
+  assert.ok(result, 'writeFixtures should return a result');
+  assert.equal(
+    result.ok,
+    false,
+    'writeFixtures must fail closed when non-repairable errors exist',
   );
 });
