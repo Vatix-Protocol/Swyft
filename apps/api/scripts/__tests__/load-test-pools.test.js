@@ -7,6 +7,7 @@ const {
   resolveConfig,
   runLoadTest,
 } = require('../load-test-pools');
+const { parseRustTickVectors } = require('../fixtures');
 
 const validEnv = {
   SWYFT_API_BASE_URL: 'https://staging.example.com',
@@ -123,4 +124,30 @@ test('runLoadTest surfaces failures from the request layer', async () => {
       }),
     /boom/,
   );
+});
+
+test('parseRustTickVectors parses (tick, sqrt_price) tuples from fixture_tests', () => {
+  const source = [
+    'mod fixture_tests {',
+    '    fn ticks() -> Vec<(i32, u128)> {',
+    '        vec![',
+    '            (100, 123456789),',
+    '            (-200, 987654321),',
+    '        ]',
+    '    }',
+    '}',
+  ].join('\n');
+
+  const vectors = parseRustTickVectors(source);
+
+  assert.deepEqual(vectors, [
+    { tick: 100, sqrtPrice: 123456789 },
+    { tick: -200, sqrtPrice: 987654321 },
+  ]);
+});
+
+test('parseRustTickVectors returns an empty list when no tuples are present', () => {
+  const source = 'mod fixture_tests { fn ticks() -> Vec<(i32, u128)> { vec![] } }';
+
+  assert.deepEqual(parseRustTickVectors(source), []);
 });
