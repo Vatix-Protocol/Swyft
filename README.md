@@ -228,3 +228,6 @@ compose files must read credentials from environment variables or local
 
 <!-- handsoff-issue-1563 -->
 - #1563: Hold get_state in packages/contract/contracts/pool/src/lib.rs to its documented behavior
+
+<!-- handsoff-issue-1564 -->
+- #1564: Hold flip_tick in packages/contract/contracts/pool/src/lib.rs to its documented behavior
