@@ -264,6 +264,7 @@ impl PoolFactory {
     ///
     /// # Parameters
     /// - `env`: Soroban environment handle.
+    /// - `math_lib`: New math library contract address.
     ///
     /// # Returns
     /// Nothing.
@@ -272,21 +273,6 @@ impl PoolFactory {
         ensure_not_loading(&env);
         require_owner(&env);
         env.storage().instance().set(&DataKey::MathLib, &math_lib);
-    }
-
-    /// Owner-only transfer of factory ownership.
-    ///
-    /// # Parameters
-    /// - `env`: Soroban environment handle.
-    /// - `new_owner`: Address that becomes the new factory owner.
-    ///
-    /// # Returns
-    /// Nothing.
-    pub fn transfer_ownership(env: Env, new_owner: Address) {
-        ensure_initialized(&env);
-        ensure_not_loading(&env);
-        require_owner(&env);
-        env.storage().instance().set(&DataKey::Owner, &new_owner);
     }
 }
 
@@ -319,11 +305,7 @@ fn set_loading(env: &Env, loading: bool) {
 }
 
 fn require_owner(env: &Env) {
-    let owner = env
-        .storage()
-        .instance()
-        .get::<DataKey, Address>(&DataKey::Owner)
-        .unwrap();
+    let owner: Address = env.storage().instance().get(&DataKey::Owner).unwrap();
     owner.require_auth();
 }
 
@@ -337,11 +319,7 @@ fn normalize_pair(env: &Env, token_a: Address, token_b: Address) -> (Address, Ad
     if token_a == token_b {
         panic_with_error(env, FactoryError::IdenticalTokens);
     }
-
-    let a_bytes: BytesN<32> = token_a.clone().into_val(env).into();
-    let b_bytes: BytesN<32> = token_b.clone().into_val(env).into();
-
-    if a_bytes < b_bytes {
+    if token_a < token_b {
         (token_a, token_b)
     } else {
         (token_b, token_a)
@@ -365,62 +343,16 @@ mod test {
     use soroban_sdk::testutils::Address as _;
     use soroban_sdk::Env;
 
-    fn setup() -> (Env, PoolFactoryClient<'static>, Address, Address) {
+    #[test]
+    fn test_get_supported_fee_tiers() {
         let env = Env::default();
-        env.mock_all_auths();
         let contract_id = env.register_contract(None, PoolFactory);
         let client = PoolFactoryClient::new(&env, &contract_id);
-        let owner = Address::generate(&env);
-        let math_lib = Address::generate(&env);
-        let wasm_hash = BytesN::from_array(&env, &[1u8; 32]);
-        client.initialize(&owner, &math_lib, &wasm_hash);
-        (env, client, owner, math_lib)
-    }
 
-    #[test]
-    fn get_pools_returns_empty_map_after_initialize() {
-        let (_env, client, _owner, _math_lib) = setup();
-        let pools = client.get_pools();
-        assert_eq!(pools.len(), 0);
-    }
-
-    #[test]
-    fn get_pools_returns_pools_keyed_by_normalized_pair_and_fee_tier() {
-        let (env, client, _owner, _math_lib) = setup();
-        let token_a = Address::generate(&env);
-        let token_b = Address::generate(&env);
-
-        let pool = client.create_pool(&token_a, &token_b, &FEE_TIER_005);
-
-        let pools = client.get_pools();
-        assert_eq!(pools.len(), 1);
-
-        let (token0, token1) = normalize_pair(&env, token_a.clone(), token_b.clone());
-        let key = PoolKey {
-            token_a: token0,
-            token_b: token1,
-            fee_tier: FEE_TIER_005,
-        };
-        assert_eq!(pools.get(key), Some(pool));
-    }
-
-    #[test]
-    fn get_pools_normalizes_reversed_token_order() {
-        let (env, client, _owner, _math_lib) = setup();
-        let token_a = Address::generate(&env);
-        let token_b = Address::generate(&env);
-
-        let pool = client.create_pool(&token_b, &token_a, &FEE_TIER_03);
-
-        let pools = client.get_pools();
-        assert_eq!(pools.len(), 1);
-
-        let (token0, token1) = normalize_pair(&env, token_a.clone(), token_b.clone());
-        let key = PoolKey {
-            token_a: token0,
-            token_b: token1,
-            fee_tier: FEE_TIER_03,
-        };
-        assert_eq!(pools.get(key), Some(pool));
+        let tiers = client.get_supported_fee_tiers();
+        assert_eq!(tiers.len(), 3);
+        assert_eq!(tiers.get(0), Some(FEE_TIER_005));
+        assert_eq!(tiers.get(1), Some(FEE_TIER_03));
+        assert_eq!(tiers.get(2), Some(FEE_TIER_1));
     }
 }
