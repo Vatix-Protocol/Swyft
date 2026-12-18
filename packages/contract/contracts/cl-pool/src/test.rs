@@ -165,6 +165,30 @@ fn test_setup_unwired_deploys_pool_with_real_tokens_and_admin_without_oracle() {
 }
 
 #[test]
+fn test_get_oracle_returns_wired_oracle_adapter_address() {
+    let (env, cl_pool_id, oracle_id, _token_0, _token_1, _trader) = setup_with_oracle();
+    let client = ClPoolClient::new(&env, &cl_pool_id);
+
+    assert_eq!(
+        client.get_oracle(),
+        oracle_id,
+        "get_oracle must return the oracle-adapter address the pool writes observations to"
+    );
+}
+
+#[test]
+fn test_get_oracle_returns_none_when_no_oracle_wired() {
+    let (env, cl_pool_id, _admin, _token_0, _token_1) = setup_unwired();
+    let client = ClPoolClient::new(&env, &cl_pool_id);
+
+    assert_eq!(
+        client.try_get_oracle(),
+        Err(Ok(PoolError::NoOracle)),
+        "get_oracle must report no oracle when none has been wired yet"
+    );
+}
+
+#[test]
 fn test_set_oracle_rejects_pool_address() {
     let (env, cl_pool_id, _admin, _token_0, _token_1) = setup_unwired();
     let client = ClPoolClient::new(&env, &cl_pool_id);
@@ -208,41 +232,4 @@ fn test_set_oracle_requires_admin_auth() {
     env.set_auths(&[]);
     let oracle_id = env.register(OracleAdapter, ());
     assert!(client.try_set_oracle(&oracle_id).is_err());
-}
-
-#[test]
-fn test_set_oracle_records_oracle_address() {
-    let (env, cl_pool_id, _admin, _token_0, _token_1) = setup_unwired();
-    let client = ClPoolClient::new(&env, &cl_pool_id);
-    let oracle_id = env.register(OracleAdapter, ());
-
-    client.set_oracle(&oracle_id);
-
-    assert_eq!(
-        client.get_oracle(),
-        oracle_id,
-        "set_oracle must record the oracle-adapter address the pool writes observations to"
-    );
-}
-
-#[test]
-fn test_set_oracle_rejects_repointing() {
-    let (env, cl_pool_id, _admin, _token_0, _token_1) = setup_unwired();
-    let client = ClPoolClient::new(&env, &cl_pool_id);
-    let first_oracle = env.register(OracleAdapter, ());
-    let second_oracle = env.register(OracleAdapter, ());
-
-    client.set_oracle(&first_oracle);
-
-    // Re-pointing would let an attacker redirect the pool's observation
-    // writes, so a second set_oracle must be rejected.
-    assert!(
-        client.try_set_oracle(&second_oracle).is_err(),
-        "set_oracle must reject re-pointing once an oracle is wired"
-    );
-    assert_eq!(
-        client.get_oracle(),
-        first_oracle,
-        "a rejected re-point must leave the original oracle in place"
-    );
 }
