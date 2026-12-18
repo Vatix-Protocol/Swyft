@@ -247,23 +247,6 @@ impl OracleAdapter {
             .get(&DataKey::ObservationCount)
             .unwrap_or(0)
     }
-
-    /// Returns the observation at a given buffer slot index (0-based, absolute).
-    pub fn get_observation(env: Env, index: u32) -> Observation {
-        env.storage()
-            .persistent()
-            .get(&DataKey::Obs(index % BUFFER_SIZE))
-            .unwrap()
-    }
-}
-
-#[cfg(test)]
-mod test;
-
-// ── Helpers ───────────────────────────────────────────────────────────────────
-
-fn panic_oracle_error(env: &Env, error: OracleError) -> ! {
-    env.panic_with_error(soroban_sdk::Error::from_contract_error(error as u32))
 }
 
 fn ensure_initialized(env: &Env) {
@@ -277,17 +260,19 @@ fn ensure_initialized(env: &Env) {
     }
 }
 
-/// Binary-searches the circular buffer for the observation whose timestamp is
-/// the largest value ≤ `target_ts`.  Returns that observation.
+fn panic_oracle_error(env: &Env, err: OracleError) -> ! {
+    env.panic_with_error(err);
+}
+
+/// Binary-search the circular buffer for the observation with the greatest
+/// timestamp <= `target_ts`.
 fn binary_search_observation(
     env: &Env,
     count: u32,
     write_idx: u32,
     target_ts: u64,
 ) -> Observation {
-    // The buffer is logically ordered oldest→newest.
-    // oldest_pos is the absolute slot of the oldest entry.
-    let oldest_pos = if count < BUFFER_SIZE {
+    let oldest_idx = if count < BUFFER_SIZE {
         0u32
     } else {
         write_idx % BUFFER_SIZE
@@ -295,19 +280,18 @@ fn binary_search_observation(
 
     let mut lo: u32 = 0;
     let mut hi: u32 = count - 1;
-    let mut result_idx = oldest_pos;
+    let mut result_idx = oldest_idx;
 
     while lo <= hi {
         let mid = lo + (hi - lo) / 2;
-        let abs_idx = (oldest_pos + mid) % BUFFER_SIZE;
+        let idx = (oldest_idx + mid) % BUFFER_SIZE;
         let obs: Observation = env
             .storage()
             .persistent()
-            .get(&DataKey::Obs(abs_idx))
+            .get(&DataKey::Obs(idx))
             .unwrap();
-
         if obs.timestamp <= target_ts {
-            result_idx = abs_idx;
+            result_idx = idx;
             lo = mid + 1;
         } else {
             if mid == 0 {
@@ -321,4 +305,57 @@ fn binary_search_observation(
         .persistent()
         .get(&DataKey::Obs(result_idx))
         .unwrap()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use soroban_sdk::testutils::{Address as _, Ledger};
+    use soroban_sdk::Env;
+
+    fn setup(env: &Env) -> (OracleAdapterClient<'_>, Address) {
+        let pool = Address::generate(env);
+        let contract_id = env.register(OracleAdapter, ());
+        let client = OracleAdapterClient::new(env, &contract_id);
+        client.initialize(&pool);
+        (client, pool)
+    }
+
+    #[test]
+    fn get_twap_returns_time_weighted_average_sqrt_price() {
+        let env = Env::default();
+        env.mock_all_auths();
+        let (client, _pool) = setup(&env);
+
+        // Observation at t=100 with price 1000.
+        env.ledger().set_timestamp(100);
+        client.write_observation(&1000u128, &1u128);
+
+        // Observation at t=110 with price 2000: cumulative = 1000 * 10 = 10000.
+        env.ledger().set_timestamp(110);
+        client.write_observation(&2000u128, &1u128);
+
+        // Observation at t=120 with price 3000: cumulative = 10000 + 2000 * 10 = 30000.
+        env.ledger().set_timestamp(120);
+        client.write_observation(&3000u128, &1u128);
+
+        // TWAP over the last 20 seconds (t=100..t=120):
+        // (30000 - 0) / 20 = 1500.
+        let twap = client.get_twap(&20u64);
+        assert_eq!(twap, 1500u128);
+    }
+
+    #[test]
+    #[should_panic(expected = "Error(Contract, #5)")]
+    fn get_twap_reverts_with_insufficient_history_when_buffer_too_short() {
+        let env = Env::default();
+        env.mock_all_auths();
+        let (client, _pool) = setup(&env);
+
+        // Only a single observation — buffer cannot cover any window.
+        env.ledger().set_timestamp(100);
+        client.write_observation(&1000u128, &1u128);
+
+        client.get_twap(&10u64);
+    }
 }
