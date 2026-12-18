@@ -7,6 +7,7 @@ const {
   resolveConfig,
   runLoadTest,
 } = require('../load-test-pools');
+const { isValidStellarPublicKey } = require('../fixtures');
 
 const validEnv = {
   SWYFT_API_BASE_URL: 'https://staging.example.com',
@@ -122,5 +123,25 @@ test('runLoadTest surfaces failures from the request layer', async () => {
         writePaths: [],
       }),
     /boom/,
+  );
+});
+
+test('isValidStellarPublicKey accepts a checksum-valid Stellar account id', () => {
+  assert.equal(
+    isValidStellarPublicKey('GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7'),
+    true,
+  );
+});
+
+test('isValidStellarPublicKey rejects invalid values', () => {
+  assert.equal(isValidStellarPublicKey(''), false);
+  assert.equal(isValidStellarPublicKey('not-a-key'), false);
+  assert.equal(
+    isValidStellarPublicKey('SAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7'),
+    false,
+  );
+  assert.equal(
+    isValidStellarPublicKey('GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN8'),
+    false,
   );
 });
