@@ -225,3 +225,6 @@ compose files must read credentials from environment variables or local
 
 <!-- handsoff-issue-1566 -->
 - #1566: Hold burn in packages/contract/contracts/pool/src/lib.rs to its documented behavior
+
+<!-- handsoff-issue-1568 -->
+- #1568: Hold cross_tick in packages/contract/contracts/pool/src/lib.rs to its documented behavior
