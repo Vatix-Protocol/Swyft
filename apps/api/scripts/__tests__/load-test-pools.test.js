@@ -1,5 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
 
 const {
   ERROR_CODES,
@@ -191,4 +194,57 @@ test('writeFixtures fails closed when non-repairable errors exist', () => {
     false,
     'writeFixtures must fail closed when non-repairable errors exist',
   );
+});
+
+function loadTicksEndpointModule() {
+  const scriptPath = path.resolve(__dirname, '..', '..', 'test-ticks-endpoint.js');
+  const source = fs.readFileSync(scriptPath, 'utf8');
+  const sandbox = {
+    require,
+    console: { log() {}, error() {} },
+    process: { argv: ['node', 'test-ticks-endpoint.js'], exit() {} },
+    module: { exports: {} },
+    exports: {},
+  };
+  sandbox.exports = sandbox.module.exports;
+  vm.runInNewContext(source, sandbox, { filename: scriptPath });
+  return sandbox.module.exports;
+}
+
+test('makeRequest requests GET /pools/:id/ticks for the given base_url and pool_id', async () => {
+  const { makeRequest } = loadTicksEndpointModule();
+  assert.equal(typeof makeRequest, 'function', 'makeRequest should be exported');
+
+  const calls = [];
+  const originalFetch = global.fetch;
+  global.fetch = async (url, options) => {
+    calls.push({ url, options });
+    return { ok: true, status: 200, json: async () => ({ ticks: [] }) };
+  };
+  try {
+    await makeRequest('http://localhost:3000', 'clx1234567890123456789012');
+  } finally {
+    global.fetch = originalFetch;
+  }
+
+  assert.equal(calls.length, 1, 'makeRequest should issue exactly one request');
+  assert.equal(calls[0].url, 'http://localhost:3000/pools/clx1234567890123456789012/ticks');
+  assert.equal((calls[0].options && calls[0].options.method) || 'GET', 'GET');
+});
+
+test('makeRequest surfaces a failure when the endpoint responds with a non-OK status', async () => {
+  const { makeRequest } = loadTicksEndpointModule();
+  assert.equal(typeof makeRequest, 'function', 'makeRequest should be exported');
+
+  const originalFetch = global.fetch;
+  global.fetch = async () => ({ ok: false, status: 500, json: async () => ({}) });
+  try {
+    await assert.rejects(
+      () => makeRequest('http://localhost:3000', 'clx1234567890123456789012'),
+      /500/,
+      'makeRequest should reject when the endpoint returns a non-OK status',
+    );
+  } finally {
+    global.fetch = originalFetch;
+  }
 });
