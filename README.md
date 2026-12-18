@@ -225,3 +225,6 @@ compose files must read credentials from environment variables or local
 
 <!-- handsoff-issue-1570 -->
 - #1570: Hold create_pool in packages/contract/contracts/pool-factory/src/lib.rs to its documented behavior
+
+<!-- handsoff-issue-1571 -->
+- #1571: Hold get_pool in packages/contract/contracts/pool-factory/src/lib.rs to its documented behavior
