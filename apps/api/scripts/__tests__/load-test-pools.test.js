@@ -7,6 +7,7 @@ const {
   resolveConfig,
   runLoadTest,
 } = require('../load-test-pools');
+const { checkFixtures } = require('../fixtures');
 
 const validEnv = {
   SWYFT_API_BASE_URL: 'https://staging.example.com',
@@ -122,5 +123,24 @@ test('runLoadTest surfaces failures from the request layer', async () => {
         writePaths: [],
       }),
     /boom/,
+  );
+});
+
+test('checkFixtures runs every fixture invariant and is read-only', () => {
+  const result = checkFixtures();
+
+  assert.ok(result, 'checkFixtures should return a result');
+  assert.equal(
+    result.ok,
+    true,
+    'checkFixtures should report all fixture invariants passing',
+  );
+  assert.ok(
+    Array.isArray(result.checks) && result.checks.length > 0,
+    'checkFixtures should run at least one fixture invariant check',
+  );
+  assert.ok(
+    result.checks.every((check) => check.ok === true),
+    'every fixture invariant check should pass',
   );
 });
