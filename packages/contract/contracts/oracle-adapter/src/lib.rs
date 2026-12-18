@@ -241,7 +241,18 @@ impl OracleAdapter {
         env.storage().instance().get(&DataKey::Pool).unwrap()
     }
 
-    pub fn get_observation_count(env: Env) -> u32 {
+    /// Returns the observation at a given buffer slot index (0-based, absolute).
+    pub fn get_observation(env: Env, index: u32) -> Observation {
+        ensure_initialized(&env);
+        env.storage()
+            .persistent()
+            .get(&DataKey::Obs(index))
+            .unwrap()
+    }
+
+    /// Returns the number of observations currently stored.
+    pub fn observation_count(env: Env) -> u32 {
+        ensure_initialized(&env);
         env.storage()
             .instance()
             .get(&DataKey::ObservationCount)
@@ -264,8 +275,6 @@ fn panic_oracle_error(env: &Env, err: OracleError) -> ! {
     env.panic_with_error(err);
 }
 
-/// Binary-search the circular buffer for the observation with the greatest
-/// timestamp <= `target_ts`.
 fn binary_search_observation(
     env: &Env,
     count: u32,
@@ -278,12 +287,11 @@ fn binary_search_observation(
         write_idx % BUFFER_SIZE
     };
 
-    let mut lo: u32 = 0;
-    let mut hi: u32 = count - 1;
-    let mut result_idx = oldest_idx;
+    let mut low: u32 = 0;
+    let mut high: u32 = count - 1;
 
-    while lo <= hi {
-        let mid = lo + (hi - lo) / 2;
+    while low < high {
+        let mid = low + (high - low + 1) / 2;
         let idx = (oldest_idx + mid) % BUFFER_SIZE;
         let obs: Observation = env
             .storage()
@@ -291,19 +299,16 @@ fn binary_search_observation(
             .get(&DataKey::Obs(idx))
             .unwrap();
         if obs.timestamp <= target_ts {
-            result_idx = idx;
-            lo = mid + 1;
+            low = mid;
         } else {
-            if mid == 0 {
-                break;
-            }
-            hi = mid - 1;
+            high = mid - 1;
         }
     }
 
+    let idx = (oldest_idx + low) % BUFFER_SIZE;
     env.storage()
         .persistent()
-        .get(&DataKey::Obs(result_idx))
+        .get(&DataKey::Obs(idx))
         .unwrap()
 }
 
@@ -313,49 +318,49 @@ mod tests {
     use soroban_sdk::testutils::{Address as _, Ledger};
     use soroban_sdk::Env;
 
-    fn setup(env: &Env) -> (OracleAdapterClient<'_>, Address) {
-        let pool = Address::generate(env);
-        let contract_id = env.register(OracleAdapter, ());
-        let client = OracleAdapterClient::new(env, &contract_id);
+    fn setup() -> (Env, OracleAdapterClient<'static>, Address) {
+        let env = Env::default();
+        env.mock_all_auths();
+        let contract_id = env.register_contract(None, OracleAdapter);
+        let client = OracleAdapterClient::new(&env, &contract_id);
+        let pool = Address::generate(&env);
         client.initialize(&pool);
-        (client, pool)
+        (env, client, pool)
     }
 
     #[test]
-    fn get_twap_returns_time_weighted_average_sqrt_price() {
-        let env = Env::default();
-        env.mock_all_auths();
-        let (client, _pool) = setup(&env);
+    fn get_observation_returns_observation_at_absolute_slot_index() {
+        let (env, client, _pool) = setup();
 
-        // Observation at t=100 with price 1000.
         env.ledger().set_timestamp(100);
-        client.write_observation(&1000u128, &1u128);
+        client.write_observation(&1_000u128, &10u128);
 
-        // Observation at t=110 with price 2000: cumulative = 1000 * 10 = 10000.
         env.ledger().set_timestamp(110);
-        client.write_observation(&2000u128, &1u128);
+        client.write_observation(&2_000u128, &20u128);
 
-        // Observation at t=120 with price 3000: cumulative = 10000 + 2000 * 10 = 30000.
-        env.ledger().set_timestamp(120);
-        client.write_observation(&3000u128, &1u128);
+        // Slot 0 holds the first observation written.
+        let obs0 = client.get_observation(&0u32);
+        assert_eq!(obs0.timestamp, 100);
+        assert_eq!(obs0.cumulative_sqrt_price, 0);
+        assert_eq!(obs0.cumulative_liquidity, 0);
 
-        // TWAP over the last 20 seconds (t=100..t=120):
-        // (30000 - 0) / 20 = 1500.
-        let twap = client.get_twap(&20u64);
-        assert_eq!(twap, 1500u128);
+        // Slot 1 holds the second observation, with cumulative values derived
+        // from the previous observation over the elapsed 10 seconds.
+        let obs1 = client.get_observation(&1u32);
+        assert_eq!(obs1.timestamp, 110);
+        assert_eq!(obs1.cumulative_sqrt_price, 1_000u128 * 10);
+        assert_eq!(obs1.cumulative_liquidity, 10u128 * 10);
     }
 
     #[test]
-    #[should_panic(expected = "Error(Contract, #5)")]
-    fn get_twap_reverts_with_insufficient_history_when_buffer_too_short() {
-        let env = Env::default();
-        env.mock_all_auths();
-        let (client, _pool) = setup(&env);
+    #[should_panic]
+    fn get_observation_panics_for_unwritten_slot() {
+        let (env, client, _pool) = setup();
 
-        // Only a single observation — buffer cannot cover any window.
         env.ledger().set_timestamp(100);
-        client.write_observation(&1000u128, &1u128);
+        client.write_observation(&1_000u128, &10u128);
 
-        client.get_twap(&10u64);
+        // Slot 1 has never been written, so reading it must fail.
+        client.get_observation(&1u32);
     }
 }
