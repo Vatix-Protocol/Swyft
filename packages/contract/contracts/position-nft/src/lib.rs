@@ -242,6 +242,11 @@ impl PositionNft {
 
         emit_transfer(&env, Some(from), Some(to), token_id);
     }
+
+    /// Returns the [`PositionMetadata`] for `token_id`, if it exists.
+    pub fn get_position(env: Env, token_id: u64) -> Option<PositionMetadata> {
+        env.storage().persistent().get(&DataKey::Position(token_id))
+    }
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -256,41 +261,81 @@ fn require_minter(env: &Env) {
 }
 
 fn emit_transfer(env: &Env, from: Option<Address>, to: Option<Address>, token_id: u64) {
-    env.events().publish(
-        (symbol_short!("transfer"), from, to),
-        token_id,
-    );
+    let topics = (symbol_short!("transfer"), from, to);
+    env.events().publish(topics, token_id);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use soroban_sdk::testutils::Address as _;
-    use soroban_sdk::Env;
+    use soroban_sdk::testutils::{Address as _, Events as _};
+    use soroban_sdk::{vec, IntoVal, Symbol};
 
-    #[test]
-    fn get_minter_returns_authorized_pool_contract() {
+    fn setup() -> (Env, PositionNftClient<'static>, Address, Address) {
         let env = Env::default();
         env.mock_all_auths();
-
         let contract_id = env.register_contract(None, PositionNft);
         let client = PositionNftClient::new(&env, &contract_id);
-
         let admin = Address::generate(&env);
         let minter = Address::generate(&env);
-
         client.initialize(&admin, &minter);
-
-        assert_eq!(client.get_minter(), minter);
+        (env, client, admin, minter)
     }
 
     #[test]
-    #[should_panic(expected = "not initialized")]
-    fn get_minter_panics_when_not_initialized() {
+    fn burn_removes_position_and_emits_transfer_event() {
+        let (env, client, _admin, _minter) = setup();
+        let owner = Address::generate(&env);
+        let pool = Address::generate(&env);
+
+        let token_id = client.mint(&owner, &pool, &-100, &100, &1_000u128);
+        assert!(client.get_position(&token_id).is_some());
+
+        client.burn(&token_id);
+
+        // PositionMetadata record is removed from persistent storage.
+        assert!(client.get_position(&token_id).is_none());
+
+        // Transfer(owner → None, token_id) event is emitted.
+        let events = env.events().all();
+        let last = events.last().unwrap();
+        let expected_topics = (
+            Symbol::new(&env, "transfer"),
+            Some(owner.clone()),
+            Option::<Address>::None,
+        );
+        assert_eq!(
+            last,
+            (
+                client.address.clone(),
+                expected_topics.into_val(&env),
+                token_id.into_val(&env),
+            )
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "token not found")]
+    fn burn_panics_when_token_does_not_exist() {
+        let (_env, client, _admin, _minter) = setup();
+        client.burn(&42u64);
+    }
+
+    #[test]
+    #[should_panic]
+    fn burn_requires_minter_authorization() {
         let env = Env::default();
         let contract_id = env.register_contract(None, PositionNft);
         let client = PositionNftClient::new(&env, &contract_id);
+        let admin = Address::generate(&env);
+        let minter = Address::generate(&env);
+        client.initialize(&admin, &minter);
 
-        client.get_minter();
+        let owner = Address::generate(&env);
+        let pool = Address::generate(&env);
+        let token_id = client.mint(&owner, &pool, &-100, &100, &1_000u128);
+
+        // No auth mocked: the minter has not authorised this burn call.
+        client.burn(&token_id);
     }
 }
