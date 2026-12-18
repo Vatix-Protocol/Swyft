@@ -7,6 +7,7 @@ const {
   resolveConfig,
   runLoadTest,
 } = require('../load-test-pools');
+const { sanitizeCorrelationId } = require('../fixtures');
 
 const validEnv = {
   SWYFT_API_BASE_URL: 'https://staging.example.com',
@@ -123,4 +124,16 @@ test('runLoadTest surfaces failures from the request layer', async () => {
       }),
     /boom/,
   );
+});
+
+test('sanitizeCorrelationId restricts ids to a log-safe charset', () => {
+  const sanitized = sanitizeCorrelationId('abc-123_XYZ.9');
+  assert.match(sanitized, /^[A-Za-z0-9._-]+$/);
+  assert.equal(sanitized, 'abc-123_XYZ.9');
+});
+
+test('sanitizeCorrelationId strips characters that could inject log lines', () => {
+  const sanitized = sanitizeCorrelationId('abc\nINFO injected\r\n\u0000');
+  assert.doesNotMatch(sanitized, /[\r\n\u0000]/);
+  assert.match(sanitized, /^[A-Za-z0-9._-]*$/);
 });
