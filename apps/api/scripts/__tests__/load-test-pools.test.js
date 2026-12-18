@@ -7,7 +7,7 @@ const {
   resolveConfig,
   runLoadTest,
 } = require('../load-test-pools');
-const { sanitizeCorrelationId } = require('../fixtures');
+const { sanitizeCorrelationId, isSafeRelativePath } = require('../fixtures');
 
 const validEnv = {
   SWYFT_API_BASE_URL: 'https://staging.example.com',
@@ -136,4 +136,19 @@ test('sanitizeCorrelationId strips characters that could inject log lines', () =
   const sanitized = sanitizeCorrelationId('abc\nINFO injected\r\n\u0000');
   assert.doesNotMatch(sanitized, /[\r\n\u0000]/);
   assert.match(sanitized, /^[A-Za-z0-9._-]*$/);
+});
+
+test('isSafeRelativePath accepts repo-relative paths that stay inside the repo', () => {
+  assert.equal(isSafeRelativePath('scripts/fixtures.js'), true);
+  assert.equal(isSafeRelativePath('a/b/c.txt'), true);
+});
+
+test('isSafeRelativePath rejects absolute paths', () => {
+  assert.equal(isSafeRelativePath('/etc/passwd'), false);
+  assert.equal(isSafeRelativePath('/scripts/fixtures.js'), false);
+});
+
+test('isSafeRelativePath rejects .. escapes', () => {
+  assert.equal(isSafeRelativePath('../outside.txt'), false);
+  assert.equal(isSafeRelativePath('a/../../outside.txt'), false);
 });
