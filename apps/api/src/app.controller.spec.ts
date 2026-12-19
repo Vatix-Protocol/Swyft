@@ -4,6 +4,7 @@ import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { CacheService } from './cache/cache.service';
 import { PrismaService } from './prisma/prisma.service';
+import { ROUTER_ERROR_CODES } from './common/errors/router-error-codes';
 
 function mockResponse() {
   return {
@@ -121,6 +122,24 @@ describe('AppController', () => {
       expect(serialized).not.toContain('secret');
       expect(serialized).not.toContain('internal-db');
       expect(serialized).not.toContain('postgres://');
+    });
+  });
+
+  describe('rejectMultiHop', () => {
+    it('returns a stable error payload with echoed correlationId when hops > 1', () => {
+      const result = appController.rejectMultiHop(2, 'corr-123');
+
+      expect(result).toEqual({
+        code: ROUTER_ERROR_CODES.MULTI_HOP_NOT_SUPPORTED,
+        message: 'Multi-hop routing is not supported',
+        correlationId: 'corr-123',
+      });
+    });
+
+    it('returns null when hops is undefined, 0, or 1', () => {
+      expect(appController.rejectMultiHop(undefined, 'corr-123')).toBeNull();
+      expect(appController.rejectMultiHop(0, 'corr-123')).toBeNull();
+      expect(appController.rejectMultiHop(1, 'corr-123')).toBeNull();
     });
   });
 });
