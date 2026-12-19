@@ -228,3 +228,45 @@ compose files must read credentials from environment variables or local
 
 <!-- handsoff-issue-1571 -->
 - #1571: Hold get_pool in packages/contract/contracts/pool-factory/src/lib.rs to its documented behavior
+
+<!-- handsoff-issue-1579 -->
+- #1579: Hold validateClMathVectors in scripts/fixtures.js to its documented behavior
+
+<!-- handsoff-issue-1550 -->
+- #1550: Hold update_tick in packages/contract/contracts/cl-pool/src/lib.rs to its documented behavior
+
+<!-- handsoff-issue-1551 -->
+- #1551: Hold cross_tick in packages/contract/contracts/cl-pool/src/lib.rs to its documented behavior
+
+<!-- handsoff-issue-1552 -->
+- #1552: Hold accumulate_segment_fee in packages/contract/contracts/cl-pool/src/lib.rs to its documented behavior
+
+<!-- handsoff-issue-1553 -->
+- #1553: Hold fee_growth_inside in packages/contract/contracts/cl-pool/src/lib.rs to its documented behavior
+
+<!-- handsoff-issue-1548 -->
+- #1548: Hold swap in packages/contract/contracts/cl-pool/src/lib.rs to its documented behavior
+
+<!-- handsoff-issue-1549 -->
+- #1549: Hold collect in packages/contract/contracts/cl-pool/src/lib.rs to its documented behavior
+
+<!-- handsoff-issue-1560 -->
+- #1560: Hold initialize in packages/contract/contracts/pool/src/lib.rs to its documented behavior
+
+<!-- handsoff-issue-1562 -->
+- #1562: Hold get_oracle in packages/contract/contracts/pool/src/lib.rs to its documented behavior
+
+<!-- handsoff-issue-1563 -->
+- #1563: Hold get_state in packages/contract/contracts/pool/src/lib.rs to its documented behavior
+
+<!-- handsoff-issue-1564 -->
+- #1564: Hold flip_tick in packages/contract/contracts/pool/src/lib.rs to its documented behavior
+
+<!-- handsoff-issue-1566 -->
+- #1566: Hold burn in packages/contract/contracts/pool/src/lib.rs to its documented behavior
+
+<!-- handsoff-issue-1568 -->
+- #1568: Hold cross_tick in packages/contract/contracts/pool/src/lib.rs to its documented behavior
+
+<!-- handsoff-issue-1569 -->
+- #1569: Hold accrue_fees in packages/contract/contracts/pool/src/lib.rs to its documented behavior
