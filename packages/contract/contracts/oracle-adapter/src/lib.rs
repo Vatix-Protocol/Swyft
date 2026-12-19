@@ -239,4 +239,140 @@ impl OracleAdapter {
     pub fn get_pool(env: Env) -> Address {
         
 
-/* … truncated 3608 chars — edit only what you need near the top … */
+    pub fn get_observation_count(env: Env) -> u32 {
+        env.storage()
+            .instance()
+            .get(&DataKey::ObservationCount)
+            .unwrap_or(0)
+    }
+
+    pub fn get_observation(env: Env, index: u32) -> Observation {
+        env.storage()
+            .persistent()
+            .get(&DataKey::Obs(index))
+            .unwrap()
+    }
+}
+
+fn ensure_initialized(env: &Env) {
+    if !env
+        .storage()
+        .instance()
+        .get::<DataKey, bool>(&DataKey::Initialized)
+        .unwrap_or(false)
+    {
+        panic_oracle_error(env, OracleError::NotInitialized);
+    }
+}
+
+fn panic_oracle_error(env: &Env, err: OracleError) -> ! {
+    env.panic_with_error(err);
+}
+
+fn binary_search_observation(
+    env: &Env,
+    count: u32,
+    write_idx: u32,
+    target_ts: u64,
+) -> Observation {
+    let mut lo: u32 = 0;
+    let mut hi: u32 = count - 1;
+    while lo < hi {
+        let mid = lo + (hi - lo + 1) / 2;
+        let idx = if count < BUFFER_SIZE {
+            mid
+        } else {
+            (write_idx + mid) % BUFFER_SIZE
+        };
+        let obs: Observation = env
+            .storage()
+            .persistent()
+            .get(&DataKey::Obs(idx))
+            .unwrap();
+        if obs.timestamp <= target_ts {
+            lo = mid;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    let idx = if count < BUFFER_SIZE {
+        lo
+    } else {
+        (write_idx + lo) % BUFFER_SIZE
+    };
+    env.storage()
+        .persistent()
+        .get(&DataKey::Obs(idx))
+        .unwrap()
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+    use soroban_sdk::testutils::{Address as _, Ledger};
+    use soroban_sdk::Env;
+
+    fn setup() -> (Env, OracleAdapterClient<'static>, Address) {
+        let env = Env::default();
+        env.mock_all_auths();
+        let contract_id = env.register_contract(None, OracleAdapter);
+        let client = OracleAdapterClient::new(&env, &contract_id);
+        let pool = Address::generate(&env);
+        client.initialize(&pool);
+        (env, client, pool)
+    }
+
+    #[test]
+    fn write_observation_appends_when_timestamp_advances() {
+        let (env, client, _pool) = setup();
+
+        env.ledger().set_timestamp(100);
+        client.write_observation(&1_000u128, &10u128);
+        assert_eq!(client.get_observation_count(), 1);
+
+        env.ledger().set_timestamp(110);
+        client.write_observation(&2_000u128, &20u128);
+        assert_eq!(client.get_observation_count(), 2);
+
+        let first = client.get_observation(&0);
+        assert_eq!(first.timestamp, 100);
+        assert_eq!(first.cumulative_sqrt_price, 0);
+        assert_eq!(first.cumulative_liquidity, 0);
+
+        let second = client.get_observation(&1);
+        assert_eq!(second.timestamp, 110);
+        // elapsed = 10, so cumulative = prev + value * elapsed
+        assert_eq!(second.cumulative_sqrt_price, 2_000u128 * 10);
+        assert_eq!(second.cumulative_liquidity, 20u128 * 10);
+    }
+
+    #[test]
+    fn write_observation_is_noop_when_timestamp_unchanged() {
+        let (env, client, _pool) = setup();
+
+        env.ledger().set_timestamp(100);
+        client.write_observation(&1_000u128, &10u128);
+        assert_eq!(client.get_observation_count(), 1);
+
+        // Same ledger timestamp: must not panic and must not append.
+        client.write_observation(&9_999u128, &99u128);
+        assert_eq!(client.get_observation_count(), 1);
+
+        let first = client.get_observation(&0);
+        assert_eq!(first.timestamp, 100);
+        assert_eq!(first.cumulative_sqrt_price, 0);
+        assert_eq!(first.cumulative_liquidity, 0);
+    }
+
+    #[test]
+    #[should_panic]
+    fn write_observation_panics_on_non_monotonic_timestamp() {
+        let (env, client, _pool) = setup();
+
+        env.ledger().set_timestamp(100);
+        client.write_observation(&1_000u128, &10u128);
+
+        env.ledger().set_timestamp(99);
+        client.write_observation(&2_000u128, &20u128);
+    }
+}
