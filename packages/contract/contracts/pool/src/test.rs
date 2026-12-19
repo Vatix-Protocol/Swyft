@@ -190,6 +190,39 @@ fn test_mint_rejects_zero_liquidity() {
 }
 
 #[test]
+fn test_mint_updates_tick_bitmap_and_position_record() {
+    let (env, id, t0, t1, lp) = setup();
+    init_pool(&env, &id, &t0, &t1);
+    fund_lp(&env, &t0, &t1, &lp);
+    let client = PoolClient::new(&env, &id);
+
+    client.mint(&lp, &7u64, &-60, &60, &1_000_000u128);
+
+    // Both range boundaries are now initialized in the tick bitmap.
+    let (lower, found_lower) = client.next_initialized_tick(&0, &60, &false);
+    assert!(found_lower);
+    assert_eq!(lower, 60);
+    let (upper, found_upper) = client.next_initialized_tick(&0, &60, &true);
+    assert!(found_upper);
+    assert_eq!(upper, -60);
+
+    // The caller's position record reflects the minted liquidity.
+    let position = client.get_position(&lp, &7u64, &-60, &60);
+    assert_eq!(position.liquidity, 1_000_000u128);
+}
+
+#[test]
+fn test_mint_fails_when_lp_lacks_token_balance() {
+    let (env, id, t0, t1, lp) = setup();
+    init_pool(&env, &id, &t0, &t1);
+    // Deliberately do not fund the LP.
+    let client = PoolClient::new(&env, &id);
+
+    assert!(client.try_mint(&lp, &1u64, &-60, &60, &1_000_000u128).is_err());
+    assert_eq!(client.get_state().liquidity, 0);
+}
+
+#[test]
 fn test_burn_removes_liquidity() {
     let (env, id, t0, t1, lp) = setup();
     init_pool(&env, &id, &t0, &t1);
