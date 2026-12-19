@@ -210,6 +210,37 @@ describe('negotiateEncoding', () => {
     expect(negotiateEncoding(header as never)).toBe(expected);
   });
 
+  it('prefers the encoding with the higher q-value', () => {
+    expect(negotiateEncoding('br;q=0.5, gzip;q=0.9')).toBe('gzip');
+    expect(negotiateEncoding('gzip;q=0.5, br;q=0.9')).toBe('br');
+  });
+
+  it('treats q=0 as not acceptable', () => {
+    expect(negotiateEncoding('br;q=0, gzip;q=0.1')).toBe('gzip');
+    expect(negotiateEncoding('gzip;q=0, br;q=0.1')).toBe('br');
+    expect(negotiateEncoding('br;q=0, gzip;q=0')).toBeNull();
+  });
+
+  it('lets Brotli win ties', () => {
+    expect(negotiateEncoding('gzip, br')).toBe('br');
+    expect(negotiateEncoding('br, gzip')).toBe('br');
+    expect(negotiateEncoding('gzip;q=0.5, br;q=0.5')).toBe('br');
+    expect(negotiateEncoding('br;q=0.5, gzip;q=0.5')).toBe('br');
+  });
+
+  it('honours wildcard handling', () => {
+    expect(negotiateEncoding('*')).toBe('br');
+    expect(negotiateEncoding('gzip;q=0, *')).toBe('br');
+    expect(negotiateEncoding('br;q=0, *')).toBe('gzip');
+    expect(negotiateEncoding('*;q=0')).toBeNull();
+  });
+
+  it('returns null when neither br nor gzip is allowed', () => {
+    expect(negotiateEncoding('deflate')).toBeNull();
+    expect(negotiateEncoding('identity')).toBeNull();
+    expect(negotiateEncoding('br;q=0, gzip;q=0, deflate')).toBeNull();
+  });
+
   it('bounds work on an adversarial header', () => {
     const header = 'x;q=1,'.repeat(100_000) + 'gzip';
     expect(negotiateEncoding(header)).toBeNull();
