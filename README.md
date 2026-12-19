@@ -223,6 +223,18 @@ compose files must read credentials from environment variables or local
 <!-- handsoff-issue-1488 -->
 - #1488: Hold swap in packages/contract/contracts/pool/src/lib.rs to its documented behavior
 
+<!-- handsoff-issue-1550 -->
+- #1550: Hold update_tick in packages/contract/contracts/cl-pool/src/lib.rs to its documented behavior
+
+<!-- handsoff-issue-1551 -->
+- #1551: Hold cross_tick in packages/contract/contracts/cl-pool/src/lib.rs to its documented behavior
+
+<!-- handsoff-issue-1552 -->
+- #1552: Hold accumulate_segment_fee in packages/contract/contracts/cl-pool/src/lib.rs to its documented behavior
+
+<!-- handsoff-issue-1553 -->
+- #1553: Hold fee_growth_inside in packages/contract/contracts/cl-pool/src/lib.rs to its documented behavior
+
 <!-- handsoff-issue-1548 -->
 - #1548: Hold swap in packages/contract/contracts/cl-pool/src/lib.rs to its documented behavior
 
