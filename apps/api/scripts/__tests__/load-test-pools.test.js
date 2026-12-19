@@ -7,6 +7,8 @@ const vm = require('node:vm');
 const {
   ERROR_CODES,
   LoadTestError,
+  Budget,
+  issueRequest,
   resolveConfig,
   runLoadTest,
 } = require('../load-test-pools');
@@ -357,4 +359,168 @@ test('isSafeRelativePath rejects .. escapes', () => {
   assert.equal(isSafeRelativePath('../outside.txt'), false);
   assert.equal(isSafeRelativePath('a/../../outside.txt'), false);
 });
+
+test('issueRequest returns status, latencyMs and correlationId and sends correlation/auth/idempotency headers', async () => {
+  const originalFetch = global.fetch;
+  const calls = [];
+  global.fetch = async (url, options) => {
+    calls.push({ url, options });
+    return { status: 200, ok: true, text: async () => '{}' };
+  };
+  try {
+    const config = resolveConfig(validEnv);
+    const result = await issueRequest(config, {
+      method: 'POST',
+      path: '/pools',
+      correlationId: 'corr-123',
+      authorization: 'Bearer test-token',
+      idempotencyKey: 'idem-456',
+    });
+
+    assert.equal(result.status, 200);
+    assert.equal(typeof result.latencyMs, 'number');
+    assert.ok(result.latencyMs >= 0);
+    assert.equal(result.correlationId, 'corr-123');
+
+    assert.equal(calls.length, 1);
+    const headers = calls[0].options.headers || {};
+    assert.equal(headers['x-correlation-id'], result.correlationId);
+    assert.equal(headers.authorization, 'Bearer test-token');
+    assert.equal(headers['Idempotency-Key'], 'idem-456');
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
+test('issueRequest aborts a hanging fetch after requestTimeoutMs and maps to LOADTEST_REQUEST_FAILED', async () => {
+  const originalFetch = global.fetch;
+  global.fetch = (url, options) => {
+    const signal = options && options.signal;
+    return new Promise((resolve, reject) => {
+      if (signal) {
+        signal.addEventListener('abort', () => {
+          const error = new Error('aborted');
+          error.name = 'AbortError';
+          reject(error);
+        });
+      }
+    });
+  };
+  try {
+    const config = { ...resolveConfig(validEnv), requestTimeoutMs: 25 };
+    await assert.rejects(
+      () =>
+        issueRequest(config, {
+          method: 'GET',
+          path: '/health',
+          correlationId: 'corr-timeout',
+        }),
+      (error) =>
+        error instanceof LoadTestError &&
+        error.code === ERROR_CODES.LOADTEST_REQUEST_FAILED &&
+        error.details &&
+        error.details.correlationId === 'corr-timeout',
+    );
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
+test('issueRequest maps 401/403 to LOADTEST_AUTH_REQUIRED preserving correlation id', async () => {
+  const originalFetch = global.fetch;
+  try {
+    const config = resolveConfig(validEnv);
+    for (const status of [401, 403]) {
+      global.fetch = async () => ({ status, ok: false, text: async () => '' });
+      await assert.rejects(
+        () =>
+          issueRequest(config, {
+            method: 'GET',
+            path: '/health',
+            correlationId: `corr-${status}`,
+          }),
+        (error) =>
+          error instanceof LoadTestError &&
+          error.code === ERROR_CODES.LOADTEST_AUTH_REQUIRED &&
+          error.details &&
+          error.details.correlationId === `corr-${status}`,
+      );
+    }
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
+test('issueRequest fails closed on 5xx dependency outages with LOADTEST_DEPENDENCY_UNAVAILABLE', async () => {
+  const originalFetch = global.fetch;
+  global.fetch = async () => ({ status: 503, ok: false, text: async () => 'unavailable' });
+  try {
+    const config = resolveConfig(validEnv);
+    await assert.rejects(
+      () =>
+        issueRequest(config, {
+          method: 'GET',
+          path: '/health',
+          correlationId: 'corr-503',
+        }),
+      (error) =>
+        error instanceof LoadTestError &&
+        error.code === ERROR_CODES.LOADTEST_DEPENDENCY_UNAVAILABLE &&
+        error.details &&
+        error.details.correlationId === 'corr-503',
+    );
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
+test('issueRequest maps other non-OK statuses to LOADTEST_REQUEST_FAILED preserving correlation id', async () => {
+  const originalFetch = global.fetch;
+  global.fetch = async () => ({ status: 404, ok: false, text: async () => 'not found' });
+  try {
+    const config = resolveConfig(validEnv);
+    await assert.rejects(
+      () =>
+        issueRequest(config, {
+          method: 'GET',
+          path: '/missing',
+          correlationId: 'corr-404',
+        }),
+      (error) =>
+        error instanceof LoadTestError &&
+        error.code === ERROR_CODES.LOADTEST_REQUEST_FAILED &&
+        error.details &&
+        error.details.correlationId === 'corr-404',
+    );
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
+test('issueRequest throws LOADTEST_BUDGET_EXCEEDED before issuing a request when budget is exhausted', async () => {
+  const originalFetch = global.fetch;
+  let fetchCalled = false;
+  global.fetch = async () => {
+    fetchCalled = true;
+    return { status: 200, ok: true, text: async () => '{}' };
+  };
+  try {
+    const config = resolveConfig(validEnv);
+    const budget = new Budget(0);
+    await assert.rejects(
+      () =>
+        issueRequest(config, {
+          method: 'GET',
+          path: '/health',
+          correlationId: 'corr-budget',
+          budget,
+        }),
+      (error) =>
+        error instanceof LoadTestError &&
+        error.code === ERROR_CODES.LOADTEST_BUDGET_EXCEEDED,
+    );
+    assert.equal(fetchCalled, false, 'no request should be issued when budget is exhausted');
+  } finally {
+    global.fetch = originalFetch;
+  }
 });
