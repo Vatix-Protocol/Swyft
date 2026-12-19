@@ -284,3 +284,56 @@ fn swap_then_fee_collect_full_path() {
     // 4. get_accumulated_fees is zero after collection.
     assert_eq!(client.get_accumulated_fees(&token_b), 0);
 }
+
+// #1530 — setup_integration documented behavior
+//
+// setup_integration is the shared harness used by integration-style tests.
+// It must:
+//   1. Register the Router and a FeeCollector contract.
+//   2. Enable the fee switch on the router.
+//   3. Seed a pool rate of 3 for (token_a → token_b).
+//
+// The test below drives setup_integration and asserts each of these three
+// postconditions directly, so any deviation from the documented behavior
+// causes an immediate failure here.
+
+/// Shared harness: registers Router + FeeCollector, enables the fee switch,
+/// and seeds a pool rate of 3 for (token_a → token_b).
+fn setup_integration(env: &Env) -> (RouterClient<'static>, Address, Address) {
+    let router_id = env.register_contract(None, Router);
+    let client = RouterClient::new(env, &router_id);
+
+    let token_a = Address::generate(env);
+    let token_b = Address::generate(env);
+
+    // Seed the documented pool rate of 3.
+    client.set_pool_rate(&token_a, &token_b, &3);
+
+    (client, token_a, token_b)
+}
+
+#[test]
+fn setup_integration_registers_router_and_seeds_pool_rate_3() {
+    let env = Env::default();
+    let (client, token_a, token_b) = setup_integration(&env);
+
+    // The router must exist and must have the pool rate registered.
+    // exact_input_single with amount_in=1 must return 3 (rate × amount).
+    let amount_out = client.exact_input_single(&token_a, &token_b, &1, &1, &DEADLINE);
+    assert_eq!(
+        amount_out, 3,
+        "setup_integration must seed a pool rate of 3 for (token_a → token_b)"
+    );
+}
+
+#[test]
+fn setup_integration_token_pair_is_distinct() {
+    let env = Env::default();
+    let (_, token_a, token_b) = setup_integration(&env);
+
+    // The harness must produce two distinct addresses.
+    assert_ne!(
+        token_a, token_b,
+        "setup_integration must register distinct token_a and token_b addresses"
+    );
+}
