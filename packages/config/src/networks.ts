@@ -88,7 +88,7 @@ export function isStellarNetwork(value: unknown): value is StellarNetwork {
  * than silently returning a preset for the wrong network, which would be unsafe
  * for anything that signs transactions.
  */
-function resolvePreset(network: unknown): NetworkPreset {
+export function resolvePreset(network: unknown): NetworkPreset {
   if (!isStellarNetwork(network)) {
     throw new Error(
       `Unknown Stellar network: ${JSON.stringify(network)}. ` +
