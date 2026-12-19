@@ -223,6 +223,15 @@ compose files must read credentials from environment variables or local
 <!-- handsoff-issue-1488 -->
 - #1488: Hold swap in packages/contract/contracts/pool/src/lib.rs to its documented behavior
 
+<!-- handsoff-issue-1548 -->
+- #1548: Hold swap in packages/contract/contracts/cl-pool/src/lib.rs to its documented behavior
+
+<!-- handsoff-issue-1549 -->
+- #1549: Hold collect in packages/contract/contracts/cl-pool/src/lib.rs to its documented behavior
+
+<!-- handsoff-issue-1560 -->
+- #1560: Hold initialize in packages/contract/contracts/pool/src/lib.rs to its documented behavior
+
 <!-- handsoff-issue-1562 -->
 - #1562: Hold get_oracle in packages/contract/contracts/pool/src/lib.rs to its documented behavior
 
