@@ -223,6 +223,9 @@ compose files must read credentials from environment variables or local
 <!-- handsoff-issue-1488 -->
 - #1488: Hold swap in packages/contract/contracts/pool/src/lib.rs to its documented behavior
 
+<!-- handsoff-issue-1579 -->
+- #1579: Hold validateClMathVectors in scripts/fixtures.js to its documented behavior
+
 <!-- handsoff-issue-1550 -->
 - #1550: Hold update_tick in packages/contract/contracts/cl-pool/src/lib.rs to its documented behavior
 
