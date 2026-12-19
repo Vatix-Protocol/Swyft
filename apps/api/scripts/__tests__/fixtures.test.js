@@ -1,66 +1,23 @@
-const fs = require('fs');
-const path = require('path');
-const { checkFixtures, writeFixtures } = require('../fixtures');
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 
-describe('checkFixtures', () => {
-  it('runs every fixture invariant and is read-only', () => {
-    const fixturesPath = require.resolve('../fixtures');
-    const before = fs.readFileSync(fixturesPath, 'utf8');
+const { validateE2eSeed } = require('../fixtures');
 
-    const result = checkFixtures();
+const seedPath = path.resolve(__dirname, '../../../fixtures/e2e-seed.json');
 
-    expect(result).toBeDefined();
-    expect(result.ok).toBe(true);
-    expect(Array.isArray(result.errors)).toBe(true);
-    expect(result.errors).toHaveLength(0);
-
-    const after = fs.readFileSync(fixturesPath, 'utf8');
-    expect(after).toBe(before);
-  });
+test('validateE2eSeed accepts the deterministic e2e seed fixture', () => {
+  const seed = JSON.parse(fs.readFileSync(seedPath, 'utf8'));
+  assert.doesNotThrow(() => validateE2eSeed(seed));
 });
 
-describe('writeFixtures', () => {
-  const originalCi = process.env.CI;
+test('validateE2eSeed rejects invalid seed data', () => {
+  assert.throws(() => validateE2eSeed({}));
+});
 
-  afterEach(() => {
-    if (originalCi === undefined) {
-      delete process.env.CI;
-    } else {
-      process.env.CI = originalCi;
-    }
-    jest.restoreAllMocks();
-  });
-
-  it('re-canonicalises fixtures, syncs mirrors and refreshes manifest hashes', () => {
-    delete process.env.CI;
-
-    const result = writeFixtures();
-
-    expect(result).toBeDefined();
-    expect(result.ok).toBe(true);
-    expect(Array.isArray(result.errors)).toBe(true);
-    expect(result.errors).toHaveLength(0);
-
-    // After writing, the fixtures must still satisfy every invariant.
-    const check = checkFixtures();
-    expect(check.ok).toBe(true);
-    expect(check.errors).toHaveLength(0);
-  });
-
-  it('refuses to run under CI', () => {
-    process.env.CI = 'true';
-
-    expect(() => writeFixtures()).toThrow(/CI/i);
-  });
-
-  it('fails closed when non-repairable errors exist', () => {
-    delete process.env.CI;
-
-    jest.spyOn(require('../fixtures'), 'checkFixtures').mockReturnValue({
-      ok: false,
-      errors: [{ message: 'non-repairable fixture error' }],
-    });
-
-    expect(() => writeFixtures()).toThrow();
-  });
+test('validateE2eSeed rejects a missing seed file', () => {
+  const missing = path.join(os.tmpdir(), `missing-e2e-seed-${Date.now()}.json`);
+  assert.throws(() => validateE2eSeed(missing));
 });

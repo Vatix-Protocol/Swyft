@@ -10,7 +10,13 @@ const {
   resolveConfig,
   runLoadTest,
 } = require('../load-test-pools');
-const { checkFixtures, writeFixtures } = require('../fixtures');
+const {
+  checkFixtures,
+  writeFixtures,
+  parseRustTickVectors,
+  sanitizeCorrelationId,
+  isSafeRelativePath,
+} = require('../fixtures');
 
 const validEnv = {
   SWYFT_API_BASE_URL: 'https://staging.example.com',
@@ -276,4 +282,58 @@ test('makeRequest surfaces a failure when the endpoint responds with a non-OK st
   } finally {
     global.fetch = originalFetch;
   }
+});
+
+test('parseRustTickVectors parses (tick, sqrt_price) tuples from fixture_tests', () => {
+  const source = [
+    'mod fixture_tests {',
+    '    fn ticks() -> Vec<(i32, u128)> {',
+    '        vec![',
+    '            (100, 123456789),',
+    '            (-200, 987654321),',
+    '        ]',
+    '    }',
+    '}',
+  ].join('\n');
+
+  const vectors = parseRustTickVectors(source);
+
+  assert.deepEqual(vectors, [
+    { tick: 100, sqrtPrice: 123456789 },
+    { tick: -200, sqrtPrice: 987654321 },
+  ]);
+});
+
+test('parseRustTickVectors returns an empty list when no tuples are present', () => {
+  const source = 'mod fixture_tests { fn ticks() -> Vec<(i32, u128)> { vec![] } }';
+
+  assert.deepEqual(parseRustTickVectors(source), []);
+});
+
+test('sanitizeCorrelationId restricts ids to a log-safe charset', () => {
+  const sanitized = sanitizeCorrelationId('abc-123_XYZ.9');
+  assert.match(sanitized, /^[A-Za-z0-9._-]+$/);
+  assert.equal(sanitized, 'abc-123_XYZ.9');
+});
+
+test('sanitizeCorrelationId strips characters that could inject log lines', () => {
+  const sanitized = sanitizeCorrelationId('abc\nINFO injected\r\n\u0000');
+  assert.doesNotMatch(sanitized, /[\r\n\u0000]/);
+  assert.match(sanitized, /^[A-Za-z0-9._-]*$/);
+});
+
+test('isSafeRelativePath accepts repo-relative paths that stay inside the repo', () => {
+  assert.equal(isSafeRelativePath('scripts/fixtures.js'), true);
+  assert.equal(isSafeRelativePath('a/b/c.txt'), true);
+});
+
+test('isSafeRelativePath rejects absolute paths', () => {
+  assert.equal(isSafeRelativePath('/etc/passwd'), false);
+  assert.equal(isSafeRelativePath('/scripts/fixtures.js'), false);
+});
+
+test('isSafeRelativePath rejects .. escapes', () => {
+  assert.equal(isSafeRelativePath('../outside.txt'), false);
+  assert.equal(isSafeRelativePath('a/../../outside.txt'), false);
+});
 });

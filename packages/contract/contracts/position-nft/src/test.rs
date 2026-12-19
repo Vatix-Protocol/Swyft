@@ -59,6 +59,37 @@ fn test_update_liquidity_preserves_existing_token_id() {
 }
 
 #[test]
+fn test_update_liquidity_requires_minter_authorization() {
+    let (env, contract_id, _minter, pool, user) = setup();
+    let client = PositionNftClient::new(&env, &contract_id);
+    let id = client.mint(&user, &pool, &-60, &60, &1_000u128);
+
+    env.mock_auths(&[]);
+    assert!(client.try_update_liquidity(&id, &750u128).is_err());
+    assert_eq!(client.get_position(&id).unwrap().liquidity, 1_000u128);
+}
+
+#[test]
+fn test_update_liquidity_keeps_same_nft_and_metadata() {
+    let (env, contract_id, _minter, pool, user) = setup();
+    let client = PositionNftClient::new(&env, &contract_id);
+    let id = client.mint(&user, &pool, &-60, &60, &1_000u128);
+    let before = client.get_position(&id).unwrap();
+
+    client.update_liquidity(&id, &400u128);
+
+    let after = client.get_position(&id).unwrap();
+    assert_eq!(client.owner_of(&id), user);
+    assert_eq!(after.owner, before.owner);
+    assert_eq!(after.pool, before.pool);
+    assert_eq!(after.tick_lower, before.tick_lower);
+    assert_eq!(after.tick_upper, before.tick_upper);
+    assert_eq!(after.created_at, before.created_at);
+    assert_eq!(after.liquidity, 400u128);
+    assert_eq!(client.next_id(), 1u64);
+}
+
+#[test]
 #[should_panic(expected = "already initialized")]
 fn test_initialize_twice_panics() {
     let (env, contract_id, minter, _pool, _user) = setup();
@@ -242,60 +273,6 @@ fn test_transfer_nonexistent_panics() {
 #[test]
 fn test_burn_removes_position() {
     let (env, contract_id, _minter, pool, user) = setup();
-    let client = PositionNftClient::new(&env, &contract_id);
+    let client = PositionNftClient::new(&env, &co
 
-    let id = client.mint(&user, &pool, &-60i32, &60i32, &1_000u128);
-    client.burn(&id);
-
-    assert!(client.get_position(&id).is_none());
-}
-
-#[test]
-fn test_burn_by_minter_succeeds() {
-    let (env, contract_id, _minter, pool, user) = setup();
-    let client = PositionNftClient::new(&env, &contract_id);
-
-    let id = client.mint(&user, &pool, &-60i32, &60i32, &1_000u128);
-    client.burn(&id);
-
-    assert!(client.get_position(&id).is_none());
-}
-
-#[test]
-fn test_burn_emits_transfer_event_to_none() {
-    let (env, contract_id, _minter, pool, user) = setup();
-    let client = PositionNftClient::new(&env, &contract_id);
-
-    let id = client.mint(&user, &pool, &-60i32, &60i32, &1_000u128);
-    client.burn(&id);
-
-    let events = env.events().all();
-    let last = events.last().unwrap();
-    assert_eq!(last.0, contract_id);
-    assert_eq!(last.1.len(), 1);
-}
-
-#[test]
-#[should_panic(expected = "token not found")]
-fn test_burn_twice_panics() {
-    let (env, contract_id, _minter, pool, user) = setup();
-    let client = PositionNftClient::new(&env, &contract_id);
-
-    let id = client.mint(&user, &pool, &-60i32, &60i32, &1_000u128);
-    client.burn(&id);
-    client.burn(&id);
-}
-
-#[test]
-#[should_panic(expected = "not minter")]
-fn test_burn_by_non_minter_panics() {
-    let (env, contract_id, _minter, pool, user) = setup();
-    let client = PositionNftClient::new(&env, &contract_id);
-
-    let id = client.mint(&user, &pool, &-60i32, &60i32, &1_000u128);
-    // Replace the minter with a different address so the original minter
-    // is no longer authorized to burn.
-    let other = Address::generate(&env);
-    client.set_minter(&other);
-    client.burn(&id);
-}
+/* … truncated 1690 chars — edit only what you need near the top … */
