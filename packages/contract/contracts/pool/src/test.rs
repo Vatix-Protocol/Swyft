@@ -299,3 +299,53 @@ fn test_burn_transfers_tokens_back_to_lp() {
     assert_eq!(token_0_client.balance(&id) as u128, pool_0_after_mint as u128 - result.amount_0);
     assert_eq!(token_1_client.balance(&id) as u128, pool_1_after_mint as u128 - result.amount_1);
 }
+
+// ── Collect ───────────────────────────────────────────────────────────────────
+
+#[test]
+fn test_collect_returns_zeroed_result_for_nonexistent_position() {
+    let (env, id, t0, t1, lp) = setup();
+    init_pool(&env, &id, &t0, &t1);
+    let client = PoolClient::new(&env, &id);
+    let token_0_client = token::Client::new(&env, &t0);
+    let token_1_client = token::Client::new(&env, &t1);
+
+    let lp_0_before = token_0_client.balance(&lp);
+    let lp_1_before = token_1_client.balance(&lp);
+
+    // Position 999 was never minted: collect must return (0, 0) and move no tokens.
+    let result = client.collect(&lp, &999u64, &-60, &60);
+    assert_eq!(result.amount_0, 0u128);
+    assert_eq!(result.amount_1, 0u128);
+    assert_eq!(token_0_client.balance(&lp), lp_0_before);
+    assert_eq!(token_1_client.balance(&lp), lp_1_before);
+}
+
+#[test]
+fn test_collect_transfers_owed_fees_to_caller() {
+    let (env, id, t0, t1, lp) = setup();
+    init_pool(&env, &id, &t0, &t1);
+    fund_lp(&env, &t0, &t1, &lp);
+    let client = PoolClient::new(&env, &id);
+    let token_0_client = token::Client::new(&env, &t0);
+    let token_1_client = token::Client::new(&env, &t1);
+
+    // Open a position and generate fee growth by swapping through its range.
+    client.mint(&lp, &7u64, &-60, &60, &1_000_000u128);
+    let swap = client.swap(&lp, &true, &100_000u128, &0u128);
+    assert!(swap.amount_0 > 0 || swap.amount_1 > 0);
+
+    let lp_0_before = token_0_client.balance(&lp);
+    let lp_1_before = token_1_client.balance(&lp);
+
+    let result = client.collect(&lp, &7u64, &-60, &60);
+
+    // Owed fees are transferred to the caller.
+    assert_eq!(token_0_client.balance(&lp) as u128, lp_0_before as u128 + result.amount_0);
+    assert_eq!(token_1_client.balance(&lp) as u128, lp_1_before as u128 + result.amount_1);
+
+    // A second collect with no new fee growth yields nothing.
+    let second = client.collect(&lp, &7u64, &-60, &60);
+    assert_eq!(second.amount_0, 0u128);
+    assert_eq!(second.amount_1, 0u128);
+}
