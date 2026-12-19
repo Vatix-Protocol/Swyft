@@ -235,6 +235,41 @@ impl PositionNft {
             panic!("not owner");
         }
 
-    
+        meta.owner = to.clone();
+        env.storage()
+            .persistent()
+            .set(&DataKey::Position(token_id), &meta);
 
-/* … truncated 1916 chars — edit only what you need near the top … */
+        emit_transfer(&env, Some(from), Some(to), token_id);
+    }
+
+    /// Returns the [`PositionMetadata`] record for `token_id`.
+    ///
+    /// # Panics
+    /// Panics if `token_id` does not exist (`"token not found"`).
+    pub fn get_position(env: Env, token_id: u64) -> PositionMetadata {
+        env.storage()
+            .persistent()
+            .get(&DataKey::Position(token_id))
+            .expect("token not found")
+    }
+}
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+
+fn require_minter(env: &Env) {
+    let minter: Address = env
+        .storage()
+        .instance()
+        .get(&DataKey::Minter)
+        .expect("not initialized");
+    minter.require_auth();
+}
+
+fn emit_transfer(env: &Env, from: Option<Address>, to: Option<Address>, token_id: u64) {
+    let topics = (symbol_short!("transfer"), from, to);
+    env.events().publish(topics, token_id);
+}
+
+#[cfg(test)]
+mod test;

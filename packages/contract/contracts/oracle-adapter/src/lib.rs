@@ -237,9 +237,7 @@ impl OracleAdapter {
     }
 
     pub fn get_pool(env: Env) -> Address {
-        ensure_initialized(&env);
-        env.storage().instance().get(&DataKey::Pool).unwrap()
-    }
+        
 
     pub fn get_observation_count(env: Env) -> u32 {
         env.storage()

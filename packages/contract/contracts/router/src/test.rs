@@ -252,6 +252,35 @@ fn test_exact_output_single_deadline_expired() {
 }
 
 #[test]
+fn test_exact_output_single_always_reverts_unsupported() {
+    let (env, id) = setup();
+    let client = RouterClient::new(&env, &id);
+    let factory_id = env.register(MockFactory, ());
+    client.initialize(&Address::generate(&env), &factory_id);
+
+    let token_in = Address::generate(&env);
+    let token_out = Address::generate(&env);
+    let recipient = Address::generate(&env);
+
+    let result = client.try_exact_output_single(&ExactOutputSingleParams {
+        token_in,
+        token_out,
+        fee: 3000,
+        recipient,
+        deadline: env.ledger().timestamp() + 120,
+        amount_out: 500,
+        amount_in_max: 1_000,
+        sqrt_price_limit_x96: 0,
+    });
+
+    assert_eq!(
+        result,
+        Err(Ok(crate::RouterError::ExactOutputUnsupported))
+    );
+    assert_eq!(env.events().all().len(), 0);
+}
+
+#[test]
 #[should_panic]
 fn test_exact_input_single_deadline_too_far() {
     let env = Env::default();
@@ -278,22 +307,6 @@ fn test_exact_output_single_zero_amount() {
 
     let token_in = Address::generate(&env);
     let token_out = Address::generate(&env);
-    let recipient = Address::generate(&env);
+    let recipient = Address::generate
 
-    client.exact_output_single(&ExactOutputSingleParams {
-        token_in,
-        token_out,
-        fee: 3000,
-        recipient,
-        deadline: env.ledger().timestamp() + 120,
-        amount_out: 0,
-        amount_in_max: 1_000,
-        sqrt_price_limit_x96: 0,
-    });
-}
-
-/// Pins the exact-output surface: `exact_output_single` is declared unsupported
-/// and must revert with `RouterError::ExactOutputUnsupported` (code 9) rather
-/// than silently degrading to an exact-input swap. This keep
-
-/* … truncated 1422 chars — edit only what you need near the top … */
+/* … truncated 582 chars — edit only what you need near the top … */
