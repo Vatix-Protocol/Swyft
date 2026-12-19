@@ -58,6 +58,36 @@ fn test_initialize_accepts_valid_price_and_stores_derived_tick() {
     assert_eq!(state.tick, 0);
 }
 
+// ── Oracle wiring ─────────────────────────────────────────────────────────────
+
+#[test]
+fn test_set_oracle_records_observation_target() {
+    let (env, id, t0, t1, _lp) = setup();
+    init_pool(&env, &id, &t0, &t1);
+    let client = PoolClient::new(&env, &id);
+
+    let oracle_id = env.register(OracleAdapter, ());
+    client.set_oracle(&oracle_id);
+
+    // The pool now points at the oracle adapter for observation writes.
+    assert_eq!(client.get_oracle(), oracle_id);
+}
+
+#[test]
+fn test_set_oracle_rejects_repointing() {
+    let (env, id, t0, t1, _lp) = setup();
+    init_pool(&env, &id, &t0, &t1);
+    let client = PoolClient::new(&env, &id);
+
+    let oracle_id = env.register(OracleAdapter, ());
+    client.set_oracle(&oracle_id);
+
+    // Re-pointing the oracle is rejected so observation writes cannot be redirected.
+    let attacker_oracle = env.register(OracleAdapter, ());
+    assert!(client.try_set_oracle(&attacker_oracle).is_err());
+    assert_eq!(client.get_oracle(), oracle_id);
+}
+
 // ── Tick bitmap ───────────────────────────────────────────────────────────────
 
 #[test]
@@ -160,6 +190,39 @@ fn test_mint_rejects_zero_liquidity() {
 }
 
 #[test]
+fn test_mint_updates_tick_bitmap_and_position_record() {
+    let (env, id, t0, t1, lp) = setup();
+    init_pool(&env, &id, &t0, &t1);
+    fund_lp(&env, &t0, &t1, &lp);
+    let client = PoolClient::new(&env, &id);
+
+    client.mint(&lp, &7u64, &-60, &60, &1_000_000u128);
+
+    // Both range boundaries are now initialized in the tick bitmap.
+    let (lower, found_lower) = client.next_initialized_tick(&0, &60, &false);
+    assert!(found_lower);
+    assert_eq!(lower, 60);
+    let (upper, found_upper) = client.next_initialized_tick(&0, &60, &true);
+    assert!(found_upper);
+    assert_eq!(upper, -60);
+
+    // The caller's position record reflects the minted liquidity.
+    let position = client.get_position(&lp, &7u64, &-60, &60);
+    assert_eq!(position.liquidity, 1_000_000u128);
+}
+
+#[test]
+fn test_mint_fails_when_lp_lacks_token_balance() {
+    let (env, id, t0, t1, lp) = setup();
+    init_pool(&env, &id, &t0, &t1);
+    // Deliberately do not fund the LP.
+    let client = PoolClient::new(&env, &id);
+
+    assert!(client.try_mint(&lp, &1u64, &-60, &60, &1_000_000u128).is_err());
+    assert_eq!(client.get_state().liquidity, 0);
+}
+
+#[test]
 fn test_burn_removes_liquidity() {
     let (env, id, t0, t1, lp) = setup();
     init_pool(&env, &id, &t0, &t1);
@@ -232,7 +295,57 @@ fn test_burn_transfers_tokens_back_to_lp() {
     // Redeemed tokens returned to the LP.
     assert_eq!(token_0_client.balance(&lp) as u128, lp_0_before as u128 + result.amount_0);
     assert_eq!(token_1_client.balance(&lp) as u128, lp_1_before as u128 + result.amount_1);
-    // Pool balance decreased by the redeemed amounts.
+    // Pool balance decreased by exactly the redeemed amounts.
     assert_eq!(token_0_client.balance(&id) as u128, pool_0_after_mint as u128 - result.amount_0);
     assert_eq!(token_1_client.balance(&id) as u128, pool_1_after_mint as u128 - result.amount_1);
+}
+
+// ── Collect ───────────────────────────────────────────────────────────────────
+
+#[test]
+fn test_collect_returns_zeroed_result_for_nonexistent_position() {
+    let (env, id, t0, t1, lp) = setup();
+    init_pool(&env, &id, &t0, &t1);
+    let client = PoolClient::new(&env, &id);
+    let token_0_client = token::Client::new(&env, &t0);
+    let token_1_client = token::Client::new(&env, &t1);
+
+    let lp_0_before = token_0_client.balance(&lp);
+    let lp_1_before = token_1_client.balance(&lp);
+
+    // Position 999 was never minted: collect must return (0, 0) and move no tokens.
+    let result = client.collect(&lp, &999u64, &-60, &60);
+    assert_eq!(result.amount_0, 0u128);
+    assert_eq!(result.amount_1, 0u128);
+    assert_eq!(token_0_client.balance(&lp), lp_0_before);
+    assert_eq!(token_1_client.balance(&lp), lp_1_before);
+}
+
+#[test]
+fn test_collect_transfers_owed_fees_to_caller() {
+    let (env, id, t0, t1, lp) = setup();
+    init_pool(&env, &id, &t0, &t1);
+    fund_lp(&env, &t0, &t1, &lp);
+    let client = PoolClient::new(&env, &id);
+    let token_0_client = token::Client::new(&env, &t0);
+    let token_1_client = token::Client::new(&env, &t1);
+
+    // Open a position and generate fee growth by swapping through its range.
+    client.mint(&lp, &7u64, &-60, &60, &1_000_000u128);
+    let swap = client.swap(&lp, &true, &100_000u128, &0u128);
+    assert!(swap.amount_0 > 0 || swap.amount_1 > 0);
+
+    let lp_0_before = token_0_client.balance(&lp);
+    let lp_1_before = token_1_client.balance(&lp);
+
+    let result = client.collect(&lp, &7u64, &-60, &60);
+
+    // Owed fees are transferred to the caller.
+    assert_eq!(token_0_client.balance(&lp) as u128, lp_0_before as u128 + result.amount_0);
+    assert_eq!(token_1_client.balance(&lp) as u128, lp_1_before as u128 + result.amount_1);
+
+    // A second collect with no new fee growth yields nothing.
+    let second = client.collect(&lp, &7u64, &-60, &60);
+    assert_eq!(second.amount_0, 0u128);
+    assert_eq!(second.amount_1, 0u128);
 }
