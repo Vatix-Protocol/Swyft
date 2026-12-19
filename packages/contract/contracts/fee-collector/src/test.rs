@@ -147,3 +147,66 @@ fn set_authorized_pool_requires_admin() {
     assert!(client.try_set_authorized_pool(&pool, &true).is_err());
     assert!(!client.is_authorized_pool(&pool));
 }
+
+// ── #1537: get_treasury returns the treasury address ─────────────────────────
+
+#[test]
+fn get_treasury_returns_treasury_set_during_initialize() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let contract_id = env.register_contract(None, FeeCollector);
+    let client = FeeCollectorClient::new(&env, &contract_id);
+    let admin = Address::generate(&env);
+    let treasury = Address::generate(&env);
+
+    client.initialize(&admin, &treasury);
+
+    assert_eq!(client.get_treasury(), treasury);
+}
+
+#[test]
+fn get_treasury_is_distinct_from_admin() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let contract_id = env.register_contract(None, FeeCollector);
+    let client = FeeCollectorClient::new(&env, &contract_id);
+    let admin = Address::generate(&env);
+    let treasury = Address::generate(&env);
+
+    client.initialize(&admin, &treasury);
+
+    // The treasury address must not be confused with the admin address.
+    assert_ne!(client.get_treasury(), admin);
+    assert_eq!(client.get_treasury(), treasury);
+}
+
+// ── #1536: name returns the contract name symbol ──────────────────────────────
+
+#[test]
+fn name_returns_fee_collector_symbol() {
+    let env = Env::default();
+    let contract_id = env.register_contract(None, FeeCollector);
+    let client = FeeCollectorClient::new(&env, &contract_id);
+
+    let expected = Symbol::new(&env, "fee_collector");
+    assert_eq!(client.name(), expected);
+}
+
+#[test]
+fn name_is_stable_before_and_after_initialize() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let contract_id = env.register_contract(None, FeeCollector);
+    let client = FeeCollectorClient::new(&env, &contract_id);
+    let expected = Symbol::new(&env, "fee_collector");
+
+    // Name must be readable before initialize is called.
+    assert_eq!(client.name(), expected);
+
+    let admin = Address::generate(&env);
+    let treasury = Address::generate(&env);
+    client.initialize(&admin, &treasury);
+
+    // Name must remain the same after initialize.
+    assert_eq!(client.name(), expected);
+}
