@@ -228,4 +228,39 @@ mod fee_switch_tests {
         let token_client = token::Client::new(&env, &token_id);
 
         let before = token_client.balance(&pool);
-        client.de
+        client.deposit_protocol_fees(&token_id, &pool, &100i128);
+        assert_eq!(token_client.balance(&pool), before);
+        assert_eq!(client.get_balance(&token_id), 0);
+    }
+
+    #[test]
+    fn get_balance_returns_accumulated_uncollected_balance() {
+        let env = Env::default();
+        let (client, _admin, _treasury, pool, token_id) = setup(&env);
+
+        // No deposits yet: balance is zero.
+        assert_eq!(client.get_balance(&token_id), 0);
+
+        // Deposits accumulate while the fee switch is on.
+        client.set_fee_switch(&true);
+        client.deposit_protocol_fees(&token_id, &pool, &100i128);
+        assert_eq!(client.get_balance(&token_id), 100);
+
+        client.deposit_protocol_fees(&token_id, &pool, &50i128);
+        assert_eq!(client.get_balance(&token_id), 150);
+
+        // Collecting resets the uncollected balance to zero.
+        let treasury = client.get_treasury();
+        client.collect_protocol_fees(&token_id, &treasury);
+        assert_eq!(client.get_balance(&token_id), 0);
+    }
+
+    #[test]
+    fn get_balance_is_zero_for_unknown_token() {
+        let env = Env::default();
+        let (client, _admin, _treasury, _pool, _token) = setup(&env);
+
+        let unknown_token = Address::generate(&env);
+        assert_eq!(client.get_balance(&unknown_token), 0);
+    }
+}

@@ -152,4 +152,4 @@ if (require.main === module) {
   main(process.argv.slice(2));
 }
 
-module.exports = { computeWasmHash, detectDrift, manifestKeysByContract };
+module.exports = { computeWasmHash, detectDrift, manifestKeysByContract, buildFreshHashesByKey };

@@ -330,7 +330,7 @@ function scAddressArg(address: string): string {
  * @param n - Non-negative integer value (0 – 4 294 967 295)
  * @returns JSON string of the form `{"u32":n}`
  */
-function scU32(n: number): string {
+export function scU32(n: number): string {
   return JSON.stringify({ u32: n });
 }
 
@@ -340,7 +340,7 @@ function scU32(n: number): string {
  * @param n - Non-negative bigint value (0 – 2^128 − 1)
  * @returns JSON string of the form `{"u128":{"hi":…,"lo":…}}`
  */
-function scU128(n: bigint): string {
+export function scU128(n: bigint): string {
   return JSON.stringify({
     u128: { hi: Number(n >> BigInt(64)), lo: Number(n & ((BigInt(1) << BigInt(64)) - BigInt(1))) },
   });
@@ -666,10 +666,19 @@ async function runTests(): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
-// Entry point
+// Entry point — only run when executed directly (not when imported by tests)
 // ---------------------------------------------------------------------------
 
-runTests().catch((err) => {
-  console.error('\nIntegration test failed:', err);
-  process.exit(1);
-});
+// tsx sets import.meta.url; guard against module-level side-effects in tests
+const isMain =
+  typeof process !== 'undefined' &&
+  process.argv[1] != null &&
+  (process.argv[1].endsWith('test-integration.ts') ||
+    process.argv[1].endsWith('test-integration.js'));
+
+if (isMain) {
+  runTests().catch((err) => {
+    console.error('\nIntegration test failed:', err);
+    process.exit(1);
+  });
+}
