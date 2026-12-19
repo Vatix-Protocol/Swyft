@@ -4,7 +4,12 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
-import { computeWasmHash, detectDrift, manifestKeysByContract } from '../check-address-drift.js';
+import {
+  computeWasmHash,
+  detectDrift,
+  manifestKeysByContract,
+  buildFreshHashesByKey,
+} from '../check-address-drift.js';
 
 const FIXTURE_DIR = path.resolve(__dirname, 'fixtures');
 
@@ -183,5 +188,88 @@ describe('detectDrift manifest validation', () => {
     expect(() => detectDrift({ contracts: {}, wasmHashes: 'x' }, {})).toThrow(
       'invalid manifest: wasmHashes must be a plain object'
     );
+  });
+});
+
+// #1531 — buildFreshHashesByKey documented behavior
+describe('buildFreshHashesByKey', () => {
+  function hashOf(bytes: Buffer): string {
+    return crypto.createHash('sha256').update(bytes).digest('hex');
+  }
+
+  it('assigns the same hash to every manifest key that shares a contract wasm', () => {
+    // oracle-adapter maps to two keys: oracleAdapter and clPoolOracleAdapter
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'swyft-fresh-hashes-'));
+    try {
+      const oracleBytes = Buffer.from('oracle-adapter-wasm');
+      fs.writeFileSync(path.join(tmp, 'oracle-adapter.wasm'), oracleBytes);
+
+      const result = buildFreshHashesByKey(tmp);
+
+      const expected = hashOf(oracleBytes);
+      expect(result['oracleAdapter']).toBe(expected);
+      expect(result['clPoolOracleAdapter']).toBe(expected);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it('computes a fresh sha-256 hash for a contract whose wasm is present', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'swyft-fresh-hash-single-'));
+    try {
+      const poolBytes = Buffer.from('pool-wasm-content');
+      fs.writeFileSync(path.join(tmp, 'pool.wasm'), poolBytes);
+
+      const result = buildFreshHashesByKey(tmp);
+
+      expect(result['pool']).toBe(hashOf(poolBytes));
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it('skips contracts whose wasm file is absent and leaves their keys undefined', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'swyft-fresh-hash-absent-'));
+    try {
+      // Write pool.wasm but not router.wasm
+      fs.writeFileSync(path.join(tmp, 'pool.wasm'), Buffer.from('pool-bytes'));
+
+      const result = buildFreshHashesByKey(tmp);
+
+      expect(result['pool']).toBeDefined();
+      expect(result['router']).toBeUndefined();
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it('returns an empty object when no wasm files are present', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'swyft-fresh-hash-empty-'));
+    try {
+      expect(buildFreshHashesByKey(tmp)).toEqual({});
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it('produces hashes that cause detectDrift to report absent-wasm contracts as drifted', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'swyft-fresh-hash-drift-'));
+    try {
+      // pool.wasm is absent; router.wasm is present and matches the manifest
+      const routerBytes = Buffer.from('router-wasm');
+      fs.writeFileSync(path.join(tmp, 'router.wasm'), routerBytes);
+
+      const freshHashes = buildFreshHashesByKey(tmp);
+      const manifest = {
+        contracts: { pool: 'CPOOL', router: 'CROUTER' },
+        wasmHashes: { pool: 'some-recorded-hash', router: hashOf(routerBytes) },
+      };
+
+      const drifted = detectDrift(manifest, freshHashes);
+      expect(drifted).toContain('pool');
+      expect(drifted).not.toContain('router');
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
   });
 });
