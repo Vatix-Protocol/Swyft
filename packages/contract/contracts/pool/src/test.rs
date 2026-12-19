@@ -58,6 +58,36 @@ fn test_initialize_accepts_valid_price_and_stores_derived_tick() {
     assert_eq!(state.tick, 0);
 }
 
+// ── Oracle wiring ─────────────────────────────────────────────────────────────
+
+#[test]
+fn test_set_oracle_records_observation_target() {
+    let (env, id, t0, t1, _lp) = setup();
+    init_pool(&env, &id, &t0, &t1);
+    let client = PoolClient::new(&env, &id);
+
+    let oracle_id = env.register(OracleAdapter, ());
+    client.set_oracle(&oracle_id);
+
+    // The pool now points at the oracle adapter for observation writes.
+    assert_eq!(client.get_oracle(), oracle_id);
+}
+
+#[test]
+fn test_set_oracle_rejects_repointing() {
+    let (env, id, t0, t1, _lp) = setup();
+    init_pool(&env, &id, &t0, &t1);
+    let client = PoolClient::new(&env, &id);
+
+    let oracle_id = env.register(OracleAdapter, ());
+    client.set_oracle(&oracle_id);
+
+    // Re-pointing the oracle is rejected so observation writes cannot be redirected.
+    let attacker_oracle = env.register(OracleAdapter, ());
+    assert!(client.try_set_oracle(&attacker_oracle).is_err());
+    assert_eq!(client.get_oracle(), oracle_id);
+}
+
 // ── Tick bitmap ───────────────────────────────────────────────────────────────
 
 #[test]
@@ -232,7 +262,7 @@ fn test_burn_transfers_tokens_back_to_lp() {
     // Redeemed tokens returned to the LP.
     assert_eq!(token_0_client.balance(&lp) as u128, lp_0_before as u128 + result.amount_0);
     assert_eq!(token_1_client.balance(&lp) as u128, lp_1_before as u128 + result.amount_1);
-    // Pool balance decreased by the redeemed amounts.
+    // Pool balance decreased by exactly the redeemed amounts.
     assert_eq!(token_0_client.balance(&id) as u128, pool_0_after_mint as u128 - result.amount_0);
     assert_eq!(token_1_client.balance(&id) as u128, pool_1_after_mint as u128 - result.amount_1);
 }

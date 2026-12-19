@@ -228,3 +228,6 @@ compose files must read credentials from environment variables or local
 
 <!-- handsoff-issue-1549 -->
 - #1549: Hold collect in packages/contract/contracts/cl-pool/src/lib.rs to its documented behavior
+
+<!-- handsoff-issue-1560 -->
+- #1560: Hold initialize in packages/contract/contracts/pool/src/lib.rs to its documented behavior
